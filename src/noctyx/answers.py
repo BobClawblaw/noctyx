@@ -6,7 +6,7 @@ recorded for that deployment.
 A port that answers says nothing about what it answers. A changed engine build, cache precision or weight
 file, or failing hardware, leaves /health and /v1/models as they were and changes the tokens. So for every
 slot Noctyx keeps the replies its model gave to PROMPTS (temperature 0, a fixed seed, thinking off, a few
-dozen tokens) and asks again: after each switch and from the repair loop (`noctyx heal`, hourly by default).
+hundred tokens) and asks again: after each switch and from the repair loop (`noctyx heal`, hourly by default).
 
   ok        every reply is the recorded one
   recorded  first replies for this model and deployment (after a deploy, an adopt, or --accept): the baseline
@@ -30,7 +30,7 @@ from noctyx.paths import P
 
 FILE = pathlib.Path(P["state"]) / "slot-answers.json"
 EVERY = 3600                     # the repair loop asks this often (recipes.answer_check_every; "off": never)
-MAX_TOKENS = 48
+MAX_TOKENS = 400                 # room for a model that reasons even with thinking off before it replies
 # (id, the prompt, what any working model's reply contains). The first three have one right answer, which every
 # healthy model gives; the last is free prose, where a small change in the numbers behind the port (a different
 # quantization, cache precision or kernel) shows as different words.

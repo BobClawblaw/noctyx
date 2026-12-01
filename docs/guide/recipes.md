@@ -209,7 +209,7 @@ Without `--unit` the block's present unit is kept. A deployment Noctyx made befo
 A port that answers says nothing about what it answers. A different engine build, cache precision or weight
 file, or failing hardware, leaves `/health` and `/v1/models` as they were and changes the tokens. So Noctyx asks
 each slot's model four fixed prompts (17 × 23, the first eight primes, a sentence to repeat, and two sentences of
-free prose), greedily: temperature 0, a fixed seed, thinking off, 48 tokens. It keeps the replies per model and
+free prose), greedily: temperature 0, a fixed seed, thinking off, up to 400 tokens. It keeps the replies per model and
 deployment and compares:
 
 ```bash
