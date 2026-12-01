@@ -62,7 +62,10 @@ for a in arm64 amd64; do
     curl -fsSL -o "$RC/$f" "$base/$f"
     ( cd "$RC" && grep "[A-Za-z0-9._-]*linux_${a}\.bz2\$" SHA256SUMS | sha256sum -c - >/dev/null ) \
       || { echo "restic $a CHECKSUM FAILED — refusing" >&2; exit 1; }
-    bzip2 -dc "$RC/$f" > "$RC/restic-$a"; chmod 755 "$RC/restic-$a"
+    # python's bz2, not bzip2(1): a minimal head (a cloud image) has no bzip2, and the head always has python3
+    python3 -c 'import bz2,shutil,sys; shutil.copyfileobj(bz2.open(sys.argv[1]), open(sys.argv[2], "wb"))' "$RC/$f" "$RC/restic-$a" \
+      || { rm -f "$RC/restic-$a"; echo "could not unpack $f" >&2; exit 1; }
+    chmod 755 "$RC/restic-$a"
   fi
 done
 run mkdir -p $MNT/bin

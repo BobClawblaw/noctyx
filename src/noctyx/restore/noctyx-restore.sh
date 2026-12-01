@@ -1,17 +1,18 @@
 #!/bin/bash
 # Noctyx restore engine — run from the bootable restore volume on a bare machine.
 #
-# STATUS: written, syntax-checked, and honest about what has NOT happened yet:
-#         it has never restored a real machine. The exit test is a wiped
-#         GB10 node rebuilt with this script. Everything below "UNVERIFIED" needs
-#         that run before it can be trusted. Do not point it at a machine you
-#         care about until then.
+# STATUS: restored a machine end to end for the first time on 2026-12-01: an x86_64 UEFI virtual machine with
+#         Ubuntu 24.04's cloud layout (GPT: /, a BIOS-boot partition, an ESP as partition 15, /boot as partition
+#         16), onto a blank disk. It booted from that disk alone, and its files matched the original's.
+#         NOT yet run: real hardware, aarch64 (the GB10 nodes), a BIOS-mode machine, more than one disk.
+#         LVM is refused. Try it on a machine you can afford to lose before you rely on it there.
 #
 # Flow:
 #   discover server → trust CA → get inventory → pick host → get key → pick
-#   snapshot → rebuild partition table from the captured sfdisk dump → mkfs →
-#   restic restore → fix fstab UUIDs → chroot: grub-install + initramfs +
-#   efibootmgr → unmount → reboot.
+#   snapshot → rebuild partition table from the captured sfdisk dump → make each
+#   filesystem again with the UUID and label it had → restic restore → put back the
+#   directories a backup leaves out → chroot: grub-install + initramfs + efibootmgr →
+#   unmount → reboot.
 #
 # Usage:
 #   noctyx-restore.sh --host node1 [--snapshot latest|ID] [--disk /dev/nvme0n1]
@@ -30,6 +31,14 @@ log(){ if [[ -n $LIST ]]; then printf '[noctyx-restore] %s\n' "$*" >&2
        else printf '\n\033[1m[noctyx-restore]\033[0m %s\n' "$*"; fi; }
 die(){ printf '\n\033[31m[noctyx-restore FATAL]\033[0m %s\n' "$*" >&2; exit 1; }
 run(){ if [[ -n $DRY ]]; then echo "DRY: $*"; else "$@"; fi; }
+
+# Everything this run mounts lives in a mount namespace of its own. The live system's services (logind, networkd,
+# fwupd…) each keep a private copy of the mount table; a mount made here would otherwise show up in theirs and keep
+# the disk busy after this script let go, so a second attempt could not repartition it. It also means every mount
+# is gone when the script ends, however it ends.
+if [[ -z ${NX_RESTORE_NS:-} ]] && command -v unshare >/dev/null && [[ " $* " != *" --list "* ]]; then
+  exec env NX_RESTORE_NS=1 unshare --mount --propagation private -- /bin/bash "$0" "$@"
+fi
 
 while [[ $# -gt 0 ]]; do case $1 in
   --host) HOST=$2; shift 2;;
@@ -53,7 +62,7 @@ fi
 # started by systemd (the recovery menu) there is no $HOME, and restic refuses to
 # run without a cache dir ("neither $XDG_CACHE_HOME nor $HOME are defined")
 export HOME=${HOME:-/root}
-for t in restic sfdisk mkfs.ext4 mkfs.vfat blkid curl python3 nc; do
+for t in restic sfdisk wipefs mkfs.ext4 mkfs.vfat blkid curl python3 nc; do
   command -v "$t" >/dev/null || die "restore volume is missing '$t' — this image is incomplete"
 done
 
@@ -117,7 +126,12 @@ if [[ -z $LIST ]] && [[ $TPL == gpt-esp-boot-lvm || $LVMV == True ]]; then
      currently rebuilds the plain GPT+ESP+ext4 layout used by the four aarch64
      clients. Refusing to guess at LVM on a machine you are about to wipe."
 fi
-[[ $BOOT == uefi-* ]] || die "boot mode '$BOOT' unsupported by this image"
+# The firmware that started this restore volume is the one that will start the rebuilt disk, so the boot mode is
+# read here, not from the inventory (a site that never set `boot` for a host has none there).
+if [[ -d /sys/firmware/efi ]]; then FW=uefi; else FW=bios; fi
+if [[ -n $BOOT && $BOOT != None && $BOOT != "$FW"* ]]; then
+  log "note: the inventory says boot=$BOOT; this machine booted in $FW mode, which is what will be installed"
+fi
 
 DISK=${DISK:-$ROOTDISK_GUESS}
 if [[ -z $LIST ]]; then
@@ -229,22 +243,99 @@ for d in $(find "$WORK/meta" -path '*fsmeta/*' -type d 2>/dev/null | sort -r); d
 done
 [[ -n $META || -n $DRY ]] || die "no captured fsmeta with a partition dump in this snapshot — cannot rebuild the partition table faithfully"
 
-# UNVERIFIED: sfdisk replay + esp selection
+# The disk to rebuild is the one that held / when the snapshot was taken; its partition table is replayed, and
+# every filesystem on it is made again with the UUID and label it had, so fstab, grub.cfg and the initramfs in
+# the snapshot still name the right devices. The plan comes from the capture (lsblk.txt, blkid.txt), because a
+# blank disk has no filesystems to look at. One line per filesystem: partition-number fstype uuid label mountpoint.
+PLAN="$WORK/fs.plan"; : > "$PLAN"; SRCDISK=""
+if [[ -n $META && -r $META/lsblk.txt ]]; then
+  SRCDISK=$(python3 - "$META" "$PLAN" <<'PY'
+import re, sys, pathlib
+meta, plan = pathlib.Path(sys.argv[1]), sys.argv[2]
+rows = [dict(re.findall(r'(\w+)="([^"]*)"', l)) for l in (meta / "lsblk.txt").read_text().splitlines()]
+labels = {}
+if (meta / "blkid.txt").exists():
+    for l in (meta / "blkid.txt").read_text().splitlines():
+        dev, _, rest = l.partition(":")
+        m = re.search(r'(?<!PART)LABEL="([^"]*)"', rest)
+        if m:
+            labels[dev.strip()] = m.group(1)
+root = next((r for r in rows if r.get("MOUNTPOINT") == "/"), None)
+disks = sorted((r["NAME"] for r in rows if r.get("TYPE") == "disk"), key=len, reverse=True)
+disk = next((d for d in disks if root and root["NAME"].startswith(d) and root["NAME"] != d), None)
+if not disk:
+    sys.exit(0)
+out = []
+for r in rows:
+    n = r["NAME"]
+    if r.get("TYPE") != "part" or not n.startswith(disk) or not r.get("FSTYPE"):
+        continue
+    num = re.search(r"(\d+)$", n).group(1)
+    path = r.get("PATH") or "/dev/" + n
+    out.append((len(r.get("MOUNTPOINT") or "~" * 99), " ".join(
+        [num, r["FSTYPE"], r.get("UUID") or "-", (labels.get(path) or "-").replace(" ", "\\x20"), r.get("MOUNTPOINT") or "-"])))
+open(plan, "w").write("".join(l + "\n" for _, l in sorted(out)))
+print(disk)
+PY
+)
+fi
+part() { if [[ $DISK =~ [0-9]$ ]]; then echo "${DISK}p$1"; else echo "$DISK$1"; fi; }
+
 if [[ -n $META ]]; then
-  SD=$(ls "$META"/partitions/*.sfdisk 2>/dev/null | head -1)
+  SD=""
+  [[ -n $SRCDISK && -r $META/partitions/$SRCDISK.sfdisk ]] && SD="$META/partitions/$SRCDISK.sfdisk"
+  [[ -n $SD ]] || SD=$(ls "$META"/partitions/*.sfdisk 2>/dev/null | head -1)
   [[ -n $SD ]] || die "no .sfdisk capture found under $META/partitions"
   log "replaying partition table from $(basename "$SD") onto $DISK"
-  run sfdisk -f -Wnever "$DISK" < "$SD"
+  # a second attempt after a failed one: let go of whatever the first left mounted from this disk
+  if [[ -z $DRY ]]; then
+    umount -R "$MNT" 2>/dev/null
+    for m in $(lsblk -nrpo MOUNTPOINT "$DISK" | grep . | sort -r); do umount -R "$m" 2>/dev/null || umount -l "$m"; done
+    swapoff -a 2>/dev/null
+  fi
+  run wipefs -a -q "$DISK"
+  # The dump names the old disk and its size. Keep each partition's NUMBER (fstab, grub and the plan above count
+  # on it: a cloud image's ESP is partition 15) and name it on this disk instead.
+  if [[ -n $DRY ]]; then echo "DRY: sfdisk -f -Wnever $DISK < $SD"
+  else grep -vE '^(device|first-lba|last-lba):' "$SD" | sed -E "s|^/dev/[^ :]*[^0-9 :]([0-9]+) *:|$(part '')\\1 :|" \
+         | sfdisk -f -Wnever -wnever "$DISK" >/dev/null \
+         || die "could not write the captured partition table onto $DISK (is it smaller than the original?)"
+  fi
   run partprobe "$DISK" ; run udevadm settle
 fi
 
-# Derive partitions rather than assuming p1/p2 naming.
+PRESERVED=no
+if [[ -s $PLAN ]]; then
+  PRESERVED=yes
+  log "filesystems, as they were on $SRCDISK:"
+  sed 's/^/    /' "$PLAN"
+  grep -q ' /$' "$PLAN" || die "the capture has no / on $SRCDISK"
+  umask 022          # the mount points made below are ordinary directories (the key files above wanted 077)
+  run mkdir -p "$MNT"
+  while read -r num fs uuid label mp; do
+    dev=$(part "$num"); label=${label//\\x20/ }
+    [[ -n $DRY || -b $dev ]] || die "$dev is missing after partitioning"
+    args=()
+    case $fs in
+      ext4|ext3|ext2) [[ $uuid != - ]] && args+=(-U "$uuid"); [[ $label != - ]] && args+=(-L "$label")
+                      run mkfs."$fs" -q -F "${args[@]}" "$dev" ;;
+      vfat) [[ $uuid != - ]] && args+=(-i "${uuid//-/}"); [[ $label != - ]] && args+=(-n "$label")
+            run mkfs.vfat -F 32 "${args[@]}" "$dev" >/dev/null ;;
+      swap) [[ $uuid != - ]] && args+=(-U "$uuid"); [[ $label != - ]] && args+=(-L "$label")
+            run mkswap -q "${args[@]}" "$dev" ;;
+      *) die "the $fs filesystem on partition $num ($mp) is not one this engine makes (ext2/3/4, vfat, swap)" ;;
+    esac || die "could not make the $fs filesystem on $dev"
+    if [[ $mp == /* ]]; then
+      run mkdir -p "$MNT$mp"
+      run mount "$dev" "$MNT$mp" || die "could not mount $dev at $MNT$mp"
+    fi
+  done < "$PLAN"
+  ESPP=$(awk '$5=="/boot/efi"{print $1}' "$PLAN"); [[ -n $ESPP ]] && ESPP=$(part "$ESPP")
+  ROOTP=$(part "$(awk '$5=="/"{print $1}' "$PLAN")")
+  log "root=$ROOTP esp=${ESPP:-none}"
+else
+# An older capture without lsblk.txt: look at the fresh table instead (root = the first ext4, ESP = the first vfat).
 if [[ -n $DRY ]]; then
-  # A dry run wrote no partition table, so derivation has nothing to read. In a
-  # REAL run the derivation below catches "sfdisk replay produced a layout the
-  # engine can't handle" — skipping it only in dry-run keeps that guard where it
-  # matters and lets the rest of the chain (fstab rewrite, grub target choice)
-  # be exercised before ever touching hardware.
   log "DRY: would derive root/ESP from the fresh table; simulating gpt-esp-ext4 naming"
   ROOTP="${DISK}p2"; ESPP="${DISK}p1"
 else
@@ -260,6 +351,7 @@ run mkdir -p "$MNT"
 run mount "$ROOTP" "$MNT"
 run mkdir -p "$MNT/boot/efi"
 run mount "$ESPP" "$MNT/boot/efi"
+fi
 
 # ── 8. restore the data ───────────────────────────────────────────────
 log "restoring snapshot into $MNT (this is the long part)…"
@@ -270,10 +362,28 @@ run "${RESTIC[@]}" restore "$SNAP_FULL" --target "$MNT" --delete 2>&1 | tail -5
   :
 }
 
+# ── 8b. what the backup leaves out on purpose ────────────────────────
+# The exclusion list drops the kernel's and the scratch directories (and what was in them), so a restored tree has
+# no /tmp or /var/tmp, and update-initramfs below fails without /var/tmp. Put the skeleton back with its usual modes.
+if [[ -z $DRY ]]; then
+  log "recreating the directories a backup leaves out (/proc /sys /dev /run /tmp /var/tmp /mnt /media /srv)…"
+  install -d -m 0555 "$MNT/proc" "$MNT/sys"
+  install -d -m 0755 "$MNT/dev" "$MNT/run"
+  install -d -m 1777 "$MNT/tmp" "$MNT/var/tmp"
+  for d in mnt media srv var/cache/apt/archives/partial var/lib/apt/lists/partial var/log/journal; do
+    [[ -e $MNT/$d ]] || install -d -m 0755 "$MNT/$d"
+  done
+  [[ -e $MNT/var/run || -L $MNT/var/run ]] || ln -s /run "$MNT/var/run"
+fi
+
 # ── 9. fstab: rewrite UUIDs, because we just re-made every filesystem ──
+if [[ $PRESERVED == yes ]]; then
+  log "fstab left as it was: every filesystem has its old UUID and label"
+else
 log "rewriting fstab with the new UUIDs…"
 NEWROOT=$(blkid -s UUID -o value "$ROOTP"); NEWESP=$(blkid -s UUID -o value "$ESPP")
-if [[ -z $DRY ]]; then
+fi
+if [[ -z $DRY && $PRESERVED != yes ]]; then
   cp "$MNT/etc/fstab" "$WORK/fstab.orig"
   python3 - "$MNT/etc/fstab" "$NEWROOT" "$NEWESP" <<'PY'
 import re,sys
@@ -295,37 +405,49 @@ for l in out:
 PY
 fi
 
-# ── 10. bootloader (UNVERIFIED until Phase 4 hardware run) ───────────
-log "reinstalling bootloader into the chroot…"
+# ── 10. bootloader ────────────────────────────────────────────────────
+log "reinstalling the bootloader ($FW) from inside the restored system…"
 if [[ -z $DRY ]]; then
-  for d in dev dev/pts sys proc run; do run mkdir -p "$MNT/$d"; run mount --bind "/$d" "$MNT/$d"; done
-
-  TARGET=$( [[ $ARCH == aarch64 ]] && echo arm64-efi || echo x86_64-efi )
-  [[ -d $MNT/usr/lib/grub/$TARGET ]] || die "grub modules for $TARGET absent from the restored system"
-  chroot "$MNT" grub-install --target="$TARGET" --efi-directory=/boot/efi \
-        --bootloader-directory=/boot/grub --no-nvram || die "grub-install failed"
+  for d in dev sys proc run; do run mount --rbind "/$d" "$MNT/$d"; run mount --make-rslave "$MNT/$d"; done
+  if [[ $FW == uefi ]]; then
+    [[ -n $ESPP ]] || die "this machine boots UEFI, but the snapshot has no /boot/efi filesystem to boot from"
+    TARGET=$( [[ $ARCH == aarch64 ]] && echo arm64-efi || echo x86_64-efi )
+    [[ -d $MNT/usr/lib/grub/$TARGET ]] || die "grub modules for $TARGET absent from the restored system"
+    # --no-nvram: the entry is written below, with the disk and partition as they are on THIS machine
+    chroot "$MNT" grub-install --target="$TARGET" --efi-directory=/boot/efi --boot-directory=/boot \
+          --bootloader-id=ubuntu --no-nvram || die "grub-install failed"
+    # the firmware's fallback path, for a board that forgets its boot entries (or was swapped)
+    if ! ls "$MNT"/boot/efi/EFI/[Bb][Oo][Oo][Tt]/[Bb][Oo][Oo][Tt]*.[Ee][Ff][Ii] >/dev/null 2>&1; then
+      chroot "$MNT" grub-install --target="$TARGET" --efi-directory=/boot/efi --boot-directory=/boot --removable --no-nvram \
+        || log "WARNING: could not write the fallback loader (EFI/BOOT)"
+    fi
+  else
+    [[ -d $MNT/usr/lib/grub/i386-pc ]] || die "this machine boots in BIOS mode, but the restored system has no BIOS grub (grub-pc)"
+    chroot "$MNT" grub-install --target=i386-pc --boot-directory=/boot "$DISK" || die "grub-install failed"
+  fi
   chroot "$MNT" update-initramfs -u -k all || log "WARNING: initramfs rebuild failed — node may not boot"
   chroot "$MNT" update-grub || log "WARNING: update-grub failed"
 
+  if [[ $FW == uefi ]]; then
   # Write an EFI boot entry. Names differ per distro; try the common ones.
   # the ESP's partition number, from its device name (sda1 -> 1, nvme0n1p2 -> 2): not always the first
   ESPN=${ESPP##*[!0-9]}
   DISKP="$DISK" ESPN="${ESPN:-1}" chroot "$MNT" sh -c '
-    for f in EFI/ubuntu/shimaa64.efi EFI/ubuntu/shimx64.efi EFI/boot/bootaa64.efi EFI/boot/bootx64.efi; do
+    for f in EFI/ubuntu/shimaa64.efi EFI/ubuntu/shimx64.efi EFI/ubuntu/grubaa64.efi EFI/ubuntu/grubx64.efi EFI/BOOT/BOOTAA64.EFI EFI/BOOT/BOOTX64.EFI; do
       if [ -f "/boot/efi/$f" ]; then
-        efibootmgr -c -d "$DISKP" -p "$ESPN" -L Ubuntu -l "\\\\$f" && { echo "  efibootmgr entry created for $f"; exit 0; }
+        efibootmgr -c -d "$DISKP" -p "$ESPN" -L Ubuntu -l "\\$f" >/dev/null && { echo "  efibootmgr entry created for $f"; exit 0; }
       fi
     done
-    echo "  WARNING: no shim/loader found on the ESP — the firmware may need a manual boot entry"'
+    echo "  WARNING: no boot entry written — the firmware will use the fallback loader (EFI/BOOT), or needs one set by hand"'
+  fi
 else
-  log "DRY: would run grub-install --target=$( [[ $ARCH == aarch64 ]] && echo arm64-efi || echo x86_64-efi )"
+  log "DRY: would run grub-install for $FW"
 fi
 
 # ── 11. clean shutdown of the mount tree ──────────────────────────────
 log "syncing and unmounting…"
 run sync
-for d in proc sys dev/pts dev run boot/efi; do run umount -l "$MNT/$d" 2>/dev/null; done
-run umount -l "$MNT" 2>/dev/null
+run umount -R "$MNT" 2>/dev/null || run umount -R -l "$MNT" 2>/dev/null
 run sync
 
 log "RESTORE COMPLETE for $HOST (snapshot $SNAP, taken $DESC)"
@@ -333,3 +455,4 @@ echo "  Remove the restore volume, then reboot."
 echo "  If it does not come up, the two things to check first are the EFI boot"
 echo "  order and whether update-initramfs actually succeeded above."
 [[ $REBOOT == yes ]] && { echo "  rebooting in 10s (Ctrl-C to stop)"; sleep 10; reboot; }
+exit 0

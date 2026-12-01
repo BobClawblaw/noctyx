@@ -7,6 +7,7 @@ import fcntl
 import json
 import pathlib
 import subprocess
+import sys
 
 import pytest
 
@@ -450,3 +451,22 @@ def test_a_missing_site_config_says_to_run_init(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as e:
         o.cfg()
     assert "noctyx init" in str(e.value.code)
+
+
+# ── the restore engine's plan ────────────────────────────────────────────────
+def test_the_restore_plan_keeps_each_filesystems_number_uuid_and_label(tmp_path):
+    text = (pathlib.Path(o.__file__).parent / "restore" / "noctyx-restore.sh").read_text()
+    code = text.split('SRCDISK=$(python3 - "$META" "$PLAN" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+    (tmp_path / "lsblk.txt").write_text(
+        'NAME="vdb" PATH="/dev/vdb" TYPE="disk" UUID="" FSTYPE="" MOUNTPOINT=""\n'
+        'NAME="vda" PATH="/dev/vda" TYPE="disk" UUID="" FSTYPE="" MOUNTPOINT=""\n'
+        'NAME="vda1" PATH="/dev/vda1" TYPE="part" UUID="aaaa-1" FSTYPE="ext4" MOUNTPOINT="/"\n'
+        'NAME="vda14" PATH="/dev/vda14" TYPE="part" UUID="" FSTYPE="" MOUNTPOINT=""\n'
+        'NAME="vda15" PATH="/dev/vda15" TYPE="part" UUID="0E9D-3FD8" FSTYPE="vfat" MOUNTPOINT="/boot/efi"\n'
+        'NAME="vda16" PATH="/dev/vda16" TYPE="part" UUID="bbbb-16" FSTYPE="ext4" MOUNTPOINT="/boot"\n'
+        'NAME="vdb1" PATH="/dev/vdb1" TYPE="part" UUID="cccc" FSTYPE="ext4" MOUNTPOINT="/data"\n')
+    (tmp_path / "blkid.txt").write_text('/dev/vda1: LABEL="root fs" UUID="aaaa-1" PARTLABEL="x"\n/dev/vda15: LABEL_FATBOOT="UEFI" LABEL="UEFI"\n')
+    r = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(tmp_path / "plan")], capture_output=True, text=True)
+    assert r.stdout.strip() == "vda", r.stderr
+    assert (tmp_path / "plan").read_text().splitlines() == [          # / first, then /boot, then /boot/efi; not vdb
+        "1 ext4 aaaa-1 root\\x20fs /", "16 ext4 bbbb-16 - /boot", "15 vfat 0E9D-3FD8 UEFI /boot/efi"]
