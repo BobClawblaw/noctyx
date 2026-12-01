@@ -41,7 +41,12 @@ def result_lines(out):
 
 
 def cfg():
-    return json.load(open(CFG_PATH))
+    try:
+        return json.load(open(CFG_PATH))
+    except FileNotFoundError:
+        sys.exit(f"no site config at {CFG_PATH}: run `sudo noctyx init` first")
+    except PermissionError:
+        sys.exit(f"cannot read {CFG_PATH}: run this with sudo")
 
 
 def nas_name(c):
@@ -1130,6 +1135,7 @@ def cmd_install_agent(a):
                "NX_ORCH": str(pathlib.Path(__file__).resolve()), "NX_PY": sys.executable,
                **{f"NX_{k.upper()}": str(v) for k, v in P.items()}}
         names = [a.host] if a.host else [h["name"] for h in backup_hosts(c)]
+        failed = []
         for name in names:
             h = host_by_name(c, name)
             if h.get("os", "linux") != "linux":
@@ -1139,7 +1145,12 @@ def cmd_install_agent(a):
             if a.with_client_timer:
                 cmd.append("--with-client-timer")
             print(f"$ {' '.join(cmd)}")
-            subprocess.run(cmd, check=False, env=env)
+            rc = subprocess.run(cmd, check=False, env=env).returncode
+            if rc:
+                print(f"✗ {name}: the agent install failed (exit {rc})")
+                failed.append(name)
+        if failed:
+            sys.exit(f"install-agent failed on: {', '.join(failed)}")
 
 
 def _host_macs(h):

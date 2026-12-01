@@ -5,6 +5,7 @@ import argparse
 import datetime
 import fcntl
 import json
+import pathlib
 import subprocess
 
 import pytest
@@ -424,3 +425,28 @@ def test_the_gpu_snippet_is_valid_shell_and_reads_the_real_lock_table(tmp_path, 
         assert o.slot_gpu_use(c, "gpu")["lock"] == "none"
     finally:
         mp.undo()
+
+
+# ── install-agent ────────────────────────────────────────────────────────────
+def test_install_agent_fails_when_a_hosts_install_fails(cluster, monkeypatch):
+    monkeypatch.setattr(o.subprocess, "run", lambda cmd, **kw: argparse.Namespace(returncode=1 if "gpu-03" in cmd else 0))
+    with pytest.raises(SystemExit) as e:
+        o.cmd_install_agent(argparse.Namespace(host=None, profile="system", with_client_timer=False))
+    assert "gpu-03" in str(e.value.code)
+
+
+def test_the_head_does_not_copy_a_file_onto_itself(tmp_path):
+    text = (pathlib.Path(o.__file__).parent / "agent" / "install-agent.sh").read_text()
+    put = next(l for l in text.splitlines() if l.startswith("put() {")) + "\n" + text.splitlines()[text.splitlines().index(
+        next(l for l in text.splitlines() if l.startswith("put() {"))) + 1]
+    f = tmp_path / "ca.crt"
+    f.write_text("x")
+    r = subprocess.run(["bash", "-c", f'LOCAL=1; E="bash -c"; {put}\nput 0644 {f} {f} && echo kept'], capture_output=True, text=True)
+    assert r.stdout.strip() == "kept" and f.read_text() == "x", r.stderr
+
+
+def test_a_missing_site_config_says_to_run_init(tmp_path, monkeypatch):
+    monkeypatch.setattr(o, "CFG_PATH", str(tmp_path / "none.json"))
+    with pytest.raises(SystemExit) as e:
+        o.cfg()
+    assert "noctyx init" in str(e.value.code)

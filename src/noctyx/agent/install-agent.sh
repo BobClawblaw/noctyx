@@ -50,7 +50,10 @@ E="ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new 
 # "local": true — the head itself: the same commands run here (as root already), no ssh to its own address
 [[ ${LOCAL:-0} == 1 ]] && E="bash -c"
 # put <mode> <local-file> <remote-path> — through stdin, so no secret is ever on a command line
-put() { $E "sudo -n install -d -o root -g root '$(dirname "$3")' && sudo -n install -m '$1' -o root -g root /dev/stdin '$3'" < "$2"; }
+# On the head itself a file can already be where it goes (the CA, when the head's and the nodes' config directories
+# are the same one): `install` refuses to copy a file onto itself, so leave it.
+put() { [[ ${LOCAL:-0} == 1 && $2 -ef $3 ]] && return 0
+        $E "sudo -n install -d -o root -g root '$(dirname "$3")' && sudo -n install -m '$1' -o root -g root /dev/stdin '$3'" < "$2"; }
 run() { $E "$1"; }
 
 echo "== Noctyx agent install: $HOST ($ADDR, $ARCH, repo=$REPO) =="
@@ -96,26 +99,34 @@ REST_PASS_FILE=$NX_NODE_ETC/rest-pass
 CA_FILE=$NX_NODE_ETC/tls/ca.crt
 EOF
 
-# 6. exclusions + this profile's include paths, from the site config (the only place a profile is
-#    defined). A profile may ship its own exclusion list in the site's etc dir, used INSTEAD of the common one.
+# 6. exclusions + every profile's include paths, from the site config (the only place a profile is defined), so
+#    `noctyx backup --profile P` works for each of them; the unit below runs --profile's. A profile may ship its own
+#    exclusion list in the site's etc dir, used INSTEAD of the common one.
 put 0644 "${NX_COMMON_FILE:?}" "$NX_NODE_ETC/exclusions-common.conf"
-[[ -r $NX_ETC/exclusions-$PROFILE.conf ]] && put 0644 "$NX_ETC/exclusions-$PROFILE.conf" "$NX_NODE_ETC/exclusions-$PROFILE.conf"
 
-profile_paths() {
-  python3 - "$CFG" "$PROFILE" <<'PY'
+profile_paths() {   # no argument: the names of the site's profiles; a name: its paths
+  python3 - "$CFG" "${1:-}" <<'PY'
 import json, sys
-cfg = json.load(open(sys.argv[1])); prof = sys.argv[2]
-p = cfg.get("profiles", {}).get(prof)
+profiles = json.load(open(sys.argv[1])).get("profiles", {})
+if not sys.argv[2]:
+    print("\n".join(profiles))
+    sys.exit(0)
+p = profiles.get(sys.argv[2])
 if not p:
-    sys.exit(f"profile '{prof}' is not defined in {sys.argv[1]}")
+    sys.exit(f"profile '{sys.argv[2]}' is not defined in {sys.argv[1]}")
 for x in p["paths"]:
     print(x)
 PY
 }
-run "sudo -n mkdir -p $NX_NODE_ETC/profile-$PROFILE.d"
-profile_paths | $E "sudo -n tee $NX_NODE_ETC/profile-$PROFILE.d/paths >/dev/null" \
-  || { echo "could not resolve paths for profile '$PROFILE'" >&2; exit 1; }
-echo "  profile      -> $PROFILE paths: $(profile_paths | tr '\n' ' ')"
+profile_paths "$PROFILE" >/dev/null || exit 1
+for P in $(profile_paths); do
+  [[ $P =~ ^[A-Za-z0-9_-]+$ ]] || continue
+  [[ -r $NX_ETC/exclusions-$P.conf ]] && put 0644 "$NX_ETC/exclusions-$P.conf" "$NX_NODE_ETC/exclusions-$P.conf"
+  run "sudo -n mkdir -p $NX_NODE_ETC/profile-$P.d"
+  profile_paths "$P" | $E "sudo -n tee $NX_NODE_ETC/profile-$P.d/paths >/dev/null" \
+    || { echo "could not resolve paths for profile '$P'" >&2; exit 1; }
+  echo "  profile      -> $P paths: $(profile_paths "$P" | tr '\n' ' ')"
+done
 # The `system` profile is `/`: /boot and /boot/efi come along because the agent deliberately does NOT
 # pass --one-file-system (a --one-file-system "full system backup" quietly omits the bootloader).
 
