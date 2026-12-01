@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "noctyx"
-version = "0.9.7"
+version = "0.9.8"
 description = "The night-shift operator for your AI cluster: deploy model recipes, cache Hugging Face models, back up every Linux node, and watch the fleet with an LLM that explains what it sees. Head runs on Linux or macOS. Free noncommercial software (PolyForm Noncommercial 1.0.0) — donationware via Bitcoin. Alpha."
 readme = "README.md"
 license = "PolyForm-Noncommercial-1.0.0"

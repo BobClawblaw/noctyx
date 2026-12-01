@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/noctyx-banner.svg" alt="Noctyx — the night-shift operator for your AI cluster" width="100%"></p>
 
 <p align="center">
-  <img alt="version 0.9.7" src="https://img.shields.io/badge/version-0.9.7-38e1ff">
+  <img alt="version 0.9.8" src="https://img.shields.io/badge/version-0.9.8-38e1ff">
   <img alt="license: PolyForm Noncommercial 1.0" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0-e16087">
   <img alt="python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white">
   <img alt="no dependencies" src="https://img.shields.io/badge/dependencies-none%20(stdlib)-2ea043">
@@ -21,7 +21,7 @@ LLM that explains what it sees, and **heals** what breaks. Built for DGX Spark p
 small inference clusters. The head runs on Linux or macOS; the machines it backs up are Linux, and a Mac is
 monitored (Time Machine backs it up).
 
-> **Version 0.9.7.** Extracted from a single-site implementation that has run a production GPU
+> **Version 0.9.8.** Extracted from a single-site implementation that has run a production GPU
 > cluster since 2026-09; that cluster now runs on Noctyx. See [docs/PLAN.md](docs/PLAN.md) for what is built,
 > what was added lately and what is still open.
 
@@ -36,6 +36,12 @@ monitored (Time Machine backs it up).
 <p align="center"><img src="docs/screenshots/phosphor-dashboard.png" alt="The Noctyx dashboard in the Phosphor theme: fleet throughput, GPU power, per-node LLM, CPU, memory and network, storage tiers" width="100%"></p>
 
 <p align="center"><img src="docs/assets/noctyx-architecture.svg" alt="Noctyx architecture: head node, GPU slots and managed nodes, 3-2-1 backup targets and external alerting" width="100%"></p>
+
+## New in 0.9.8
+
+- **GPU memory on the displays:** the kiosk tiles, the cluster views and the fleet tiles show each machine's GPU memory as used / total. A unified-memory GPU (a DGX Spark) shows what its GPU processes hold, against the machine's memory.
+- **Docs you can read in one pass:** every guide was edited for plain language, with procedures as numbered steps, and its commands and defaults checked against the code. The [web site](https://bobclawblaw.github.io/noctyx/) was rewritten the same way.
+- **Corrections:** the docs no longer mention commands that do not exist (`target-set`, `verify-target`, `sudoers --install`); secondary backup targets are named in the site config and run with `noctyx copy --target`.
 
 ## New in 0.9.7
 

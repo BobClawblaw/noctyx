@@ -1,6 +1,6 @@
 # Noctyx — product plan
 
-**Status:** released (0.9.7). This tree is the home of the product; the code was extracted from
+**Status:** released (0.9.8). This tree is the home of the product; the code was extracted from
 a private, single-site implementation that has run a real GPU cluster in production since 2026-09.
 **Date:** 2026-10-19 (status updated 2026-12-01)
 
@@ -212,6 +212,11 @@ Status of Phase 1:
 - *Cache:* `hf-harvest` runs on macOS hosts.
 - *Watch:* model pills on the kiosk, cluster views and fleet tiles (solid = serving, dashed = tensor-parallel
   worker, red = not answering); a replaced model leaves the LLM rows when its live gauges do.
+
+**Added 2026-12-01 (0.9.8):**
+- *Watch:* GPU memory on the kiosk, the cluster views and the fleet tiles (used / total; on a unified-memory GPU,
+  what its processes hold against the machine's memory).
+- *Docs:* a readability pass over every guide and the web site, with commands and defaults checked against the code.
 
 Still open: `noctyx migrate`, a slot deployed end-to-end by Noctyx on the reference cluster, and a bare-metal restore drill on real hardware.
 

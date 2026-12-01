@@ -683,7 +683,27 @@ def render_landing(version: str) -> str:
       <div class="section-head">
         <div class="section-kicker">This release</div>
         <h2>What's new in Noctyx {html.escape(version)}</h2>
-        <p>You can now see at a glance which model every machine serves, and Docker-based recipes build before the running model is stopped.</p>
+        <p>GPU memory joins the model on every display, and every guide was rewritten to be read in one pass.</p>
+      </div>
+      <div class="bento-grid">
+        <div class="card">
+          <span class="card-tag">Watch</span>
+          <h3>GPU memory on every display</h3>
+          <p>The kiosk tiles, the cluster views and the fleet tiles show each machine's GPU memory as used / total. A unified-memory GPU, such as a DGX Spark, shows what its GPU processes hold against the machine's memory.</p>
+          <a class="card-link" href="docs/console.html">Console guide →</a>
+        </div>
+        <div class="card">
+          <span class="card-tag">Docs</span>
+          <h3>Guides in plain language</h3>
+          <p>Every guide was edited: shorter sentences, terms explained where they first appear, and procedures as numbered steps. Commands and defaults were checked against the code.</p>
+          <a class="card-link" href="docs/index.html">Read the docs →</a>
+        </div>
+      </div>
+
+      <div class="section-head" style="margin-top:44px">
+        <div class="section-kicker">Earlier</div>
+        <h2>Added in 0.9.7</h2>
+        <p>You can see at a glance which model every machine serves, and Docker-based recipes build before the running model is stopped.</p>
       </div>
       <div class="bento-grid">
         <div class="card">
