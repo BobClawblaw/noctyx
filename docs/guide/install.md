@@ -50,8 +50,8 @@ in [`components.py`](../../src/noctyx/components.py).
 
 - The head reaches the node over ssh as `server.ssh.user` (or the host's `ssh_user`) with the head's root key, and
   that user has passwordless `sudo -n` there.
-- The node is Debian/Ubuntu style: `install-agent` installs restic with `apt-get` if it is missing and trusts the CA
-  with `update-ca-certificates`.
+- The node is Debian/Ubuntu style: `install-agent` installs restic with `apt-get` if it is missing (after an
+  `apt-get update` if the node has never run one) and trusts the CA with `update-ca-certificates`.
 - The node has systemd and `curl`. Before every backup the orchestrator measures the path with curl.
 
 ## 1. Install the package
@@ -415,6 +415,13 @@ sudo noctyx install-agent                          # every Linux host Noctyx bac
 sudo noctyx install-agent --host gpu-01 --profile config   # the node's own backup unit runs this profile
 ```
 
+A node you add after the first setup needs two steps before that, both on the head:
+
+```bash
+sudo noctyx init --yes --node gpu-09=192.0.2.29    # add it to the site config (or re-run `sudo noctyx init`)
+sudo noctyx setup repos                            # make its repository and key
+```
+
 `install-agent` skips a macOS host: Macs are monitored, never backed up. A host entry with `"local": true` (the
 head itself) is installed with the same commands run locally, without ssh to its own address.
 
@@ -431,6 +438,9 @@ For each node, `install-agent`:
 7. proves the repository opens with a `restic snapshots` unlock test
 8. runs `policy-apply` for that host: per-host exclusions, Docker volumes and database dumps, as the site's
    `backup_policy` says (both on by default; `noctyx policy-set` changes them)
+
+When it has gone through its hosts, it rewrites the directory service's host list (`noctyx directory`), so the
+[recovery stick](restore.md#rebuild-a-node-bare-metal-the-recovery-stick) knows a node from the day it is added.
 
 `--with-client-timer` adds a nightly timer on the node itself. That timer bypasses the head's per-spindle lock.
 Leave it off so the head schedules backups.
@@ -596,10 +606,24 @@ Each of these is a script rendered for your site and run as root with `noctyx to
   ```bash
   noctyx build-deb --out noctyx-agent.deb [--scoped-sudo-user ops] [--allow-reboot] [--allow-recipes]
   ```
+  The package holds the agent, the database dump hook, the baseline exclusion list, the needrestart guard, the
+  backup unit and, with `--scoped-sudo-user`, the sudo rule below. It depends on Ubuntu's `restic` package.
+  It holds no key, password or address: `noctyx install-agent --host NAME` from the head still enrols the node
+  (and replaces the packaged agent and exclusion list with the ones rendered for your site).
 - **Scoped `/etc/sudoers.d/noctyx`** (replaces blanket `NOPASSWD: ALL` for the head's SSH user on Linux nodes):
   ```bash
   noctyx sudoers --host gpu-01 [--allow-reboot] [--allow-recipes] | ssh gpu-01 'sudo install -m 0440 /dev/stdin /etc/sudoers.d/noctyx && sudo visudo -cf /etc/sudoers.d/noctyx'
   ```
+  The rule is for everyday running, not for setting a node up. With only this rule on a node:
+
+  | Works | Needs full `sudo` for the head's ssh user while it runs |
+  |---|---|
+  | `backup`, `snapshots`, `verify`, `rehearse`, `probe`, `hygiene` (the report), `log-digest`, the scheduled `tick`, and the node's line in `setup verify` | `install-agent`, `policy-apply` (and so a `policy-set` change reaching the node) |
+
+  Those are the commands checked on a node set up this way (1.0.0, in a VM). Anything else that changes the node
+  (`upgrade`, `hygiene --fix`, checkpoints, recipes beyond `--allow-recipes`) was not checked under the rule:
+  expect it to need full sudo. So: enrol the node with full sudo, switch to the scoped rule, and give full sudo
+  back for the minutes an `install-agent` or `policy-apply` takes.
 - **External phone/chat alerting (Linux & macOS):**
   ```bash
   sudo noctyx alerting-set --json '{"repeat_interval":"6h","channels":{"phone":{"kind":"ntfy","url":"https://ntfy.sh/my-cluster","min_severity":"critical"}}}'

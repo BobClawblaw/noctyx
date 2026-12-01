@@ -48,6 +48,15 @@ sudo -H /opt/noctyx/bin/pip install /opt/noctyx-src                 # reinstall 
 noctyx --version
 ```
 
+If you installed from a release's wheel instead of a checkout, download the new `noctyx-<version>-py3-none-any.whl`
+and `SHA256SUMS` from the [releases page](https://github.com/BobClawblaw/noctyx/releases), check the file with
+`sha256sum -c`, and install it over the old one:
+
+```bash
+sudo -H /opt/noctyx/bin/pip install --upgrade ./noctyx-<version>-py3-none-any.whl
+noctyx --version
+```
+
 On a Mac the venv is the one the install made with Homebrew's Python (`/opt/homebrew/bin/python3 -m venv
 /opt/noctyx`). The commands are the same.
 

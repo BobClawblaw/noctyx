@@ -27,7 +27,7 @@ HOOKS=@NODE_ETC@/hooks
 LOCK=$STATE/agent.lock
 VERBOSE=${NOCTYX_VERBOSE:-0}
 
-log() { printf '[cm-agent] %s\n' "$*" >&2; }
+log() { printf '[noctyx-agent] %s\n' "$*" >&2; }
 json_str() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/}; s=${s//$'\t'/ }; printf '%s' "$s"; }
 die() { log "FATAL: $*"; emit "{\"event\":\"error\",\"host\":\"$(hostname -s)\",\"message\":\"$(json_str "$1")\"}"; exit 1; }
 

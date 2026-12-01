@@ -1087,7 +1087,7 @@ def verify(c, run_canary=True):
             k.add(h["name"], True, "monitored only")
             continue
         try:
-            r = cm.ssh(c, h, f"test -x {P['agent_bin']} && echo agent", timeout=15)
+            r = cm.ssh(c, h, f"test -x {P['agent_bin']} && echo agent", timeout=15, sudo=False)
             ok = "agent" in (r.stdout or "")
             k.add(h["name"], ok, ("agent installed" if ok else "reachable, no agent") if r.returncode in (0, 1)
                   else f"unreachable: {(r.stderr or '').strip()[-120:]}", f"sudo noctyx install-agent --host {h['name']}")

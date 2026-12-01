@@ -64,7 +64,7 @@ How you inspect a head node's services depends on the platform:
 
 ### What the agent prints on the host
 
-These lines appear in the job log as `[cm-agent] FATAL: …`.
+These lines appear in the job log as `[noctyx-agent] FATAL: …`.
 
 | Message | What to do |
 |---|---|

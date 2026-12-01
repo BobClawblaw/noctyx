@@ -42,7 +42,7 @@ SRV=$(python3 -c 'import json,sys;c=json.load(open(sys.argv[1]));s=c["server"];p
 IFS=$'\t' read -r SRV_ADDR SRV_PORT CA_LOCAL <<<"$SRV"
 KEY_LOCAL="$NX_REPO_KEYS/$REPO.key"
 CREDS_LOCAL="$NX_REPO_CREDS/$NX_REPO_DIR_PREFIX$REPO.pass"
-[[ -r $KEY_LOCAL ]]   || { echo "missing $KEY_LOCAL — create the repository first" >&2; exit 1; }
+[[ -r $KEY_LOCAL ]]   || { echo "$HOST has no repository yet ($KEY_LOCAL is missing): run \`sudo noctyx setup repos\` first" >&2; exit 1; }
 [[ -r $CREDS_LOCAL ]] || { echo "missing $CREDS_LOCAL" >&2; exit 1; }
 RU="$NX_REPO_DIR_PREFIX$REPO"                       # the endpoint login, and the repository's directory
 
@@ -60,7 +60,11 @@ echo "== Noctyx agent install: $HOST ($ADDR, $ARCH, repo=$REPO) =="
 
 # 1. restic present?
 run "command -v restic >/dev/null" || {
-  echo "  installing restic…"; run "sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -q restic >/dev/null"
+  echo "  installing restic…"
+  # a machine that has never run `apt-get update` (a fresh cloud image) knows no packages: refresh once and retry
+  run "sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -q restic >/dev/null 2>&1" \
+    || run "sudo -n apt-get update -q >/dev/null && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -q restic >/dev/null" \
+    || { echo "  could not install restic on $HOST with apt: install it there, then run this again" >&2; exit 1; }
 }
 
 # 2. agent (rendered for this site by the orchestrator)

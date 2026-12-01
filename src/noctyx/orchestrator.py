@@ -238,17 +238,28 @@ def addr(h):
         return a
 
 
-def _ssh_argv(cfg_, h, remote_cmd):
+def _ssh_argv(cfg_, h, remote_cmd, sudo=True):
     """ssh to h with root's sudo there, or for a `"local": true` host (the head backing itself up) the same
-    command run here: Noctyx already runs as root, and a head need not authorise its own key."""
+    command run here: Noctyx already runs as root, and a head need not authorise its own key.
+    sudo=False: as the ssh user, for a command that needs no root (a node whose ssh user has only the scoped
+    sudo rule of `noctyx sudoers` may not run it through sudo at all)."""
     if h.get("local"):
         return ["sh", "-c", remote_cmd]
     s = cfg_["server"]["ssh"]
-    return ["ssh", *SSH_OPTS, "-i", s["key"], f"{h.get('ssh_user') or s['user']}@{addr(h)}", f"sudo -n {remote_cmd}"]
+    return ["ssh", *SSH_OPTS, "-i", s["key"], f"{h.get('ssh_user') or s['user']}@{addr(h)}",
+            f"sudo -n {remote_cmd}" if sudo else remote_cmd]
 
 
-def ssh(cfg_, h, remote_cmd, timeout=86400, capture=True):
-    cmd = _ssh_argv(cfg_, h, remote_cmd)
+def sudo_hint(err, name):
+    """What to do when a node refused sudo: the scoped rule of `noctyx sudoers` covers everyday running only."""
+    if "a password is required" not in err:
+        return ""
+    return (f"\n    The head's ssh user may not run this through sudo on {name}. With the scoped rule of `noctyx sudoers` "
+            f"there, give that user full passwordless sudo while this runs, then take it away again.")
+
+
+def ssh(cfg_, h, remote_cmd, timeout=86400, capture=True, sudo=True):
+    cmd = _ssh_argv(cfg_, h, remote_cmd, sudo=sudo)
     return subprocess.run(cmd, capture_output=capture, text=True, timeout=timeout)
 
 
@@ -382,7 +393,7 @@ def net_floor(cfg_, h, probe_bytes=20_000_000):
     s = cfg_["server"]
     url = f"https://{s['address']}:{s['directory_port']}/api/v1/probe?bytes={probe_bytes}"
     r = ssh(cfg_, h, f"curl -s --cacert {shlex.quote(client_ca(cfg_, h))} -o /dev/null "
-                     f"-w '%{{speed_download}}' --max-time 120 {shlex.quote(url)}", timeout=180)
+                     f"-w '%{{speed_download}}' --max-time 120 {shlex.quote(url)}", timeout=180, sudo=False)
     try:
         bps = float(r.stdout.strip())
     except ValueError:
@@ -1145,10 +1156,18 @@ def cmd_install_agent(a):
             if a.with_client_timer:
                 cmd.append("--with-client-timer")
             print(f"$ {' '.join(cmd)}")
-            rc = subprocess.run(cmd, check=False, env=env).returncode
+            r = subprocess.run(cmd, check=False, env=env, stderr=subprocess.PIPE, text=True)
+            rc = r.returncode
+            sys.stderr.write(r.stderr or "")
             if rc:
-                print(f"✗ {name}: the agent install failed (exit {rc})")
+                print(f"✗ {name}: the agent install failed (exit {rc}){sudo_hint(r.stderr or '', name)}")
                 failed.append(name)
+        # A machine can only be rebuilt from bare metal if the directory service knows it. That list is a file
+        # written here, not read from the site config, so a node added today is put on it today.
+        try:
+            cmd_directory(a)
+        except Exception as e:
+            print(f"could not refresh the directory service's host list ({e}): run `sudo noctyx directory`")
         if failed:
             sys.exit(f"install-agent failed on: {', '.join(failed)}")
 
@@ -1728,7 +1747,7 @@ def policy_apply(c, only=None, scan=True):
             print(line, flush=True)
         except Exception as ex:
             failed += 1
-            print(f"  {h['name']:<10} FAILED: {ex}", flush=True)
+            print(f"  {h['name']:<10} FAILED: {ex}{sudo_hint(str(ex), h['name'])}", flush=True)
     audit("policy-applied", host=only or "*", failed=failed)
     return failed
 
