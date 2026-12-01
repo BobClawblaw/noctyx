@@ -187,6 +187,12 @@ const LS_SLOT='cm_slots_v1';let SLOTS=null;
 function slotOf(name){if(!SLOTS){try{SLOTS=JSON.parse(localStorage.getItem(LS_SLOT))||{}}catch(e){SLOTS={}}}
  if(SLOTS[name]==null){const used=new Set(Object.values(SLOTS));let i=0;while(used.has(i)&&i<8)i++;SLOTS[name]=i%8;try{localStorage.setItem(LS_SLOT,JSON.stringify(SLOTS))}catch(e){}}
  return 'c'+SLOTS[name]}
+/* what a machine serves, as a pill beside its name: the same mark on the kiosk, the cluster views and the fleet
+   tiles. L is the host's llm block. A worker's model is dashed (it serves it for another node); a down endpoint is red. */
+function modelPills(L){L=L||{};const sv=(L.servers||[]).filter(s=>s.model);
+ if(sv.length)return sv.map(s=>`<span class="mpill${L.up===0?' down':''}" title="${esc(s.model)}${L.up===0?' (not answering)':''}">${esc(s.model)}</span>`).join('');
+ const wk=(L.topology||[]).find(t=>t.role=='worker'),m=L.worker_model||(wk||{}).model,f=L.worker_for||(wk||{}).worker_for;
+ return m?`<span class="mpill tp" title="${esc(m)}: tensor-parallel worker for ${esc(f||'its head')}">${esc(m)}</span>`:''}
 function ring(pct,label,inner,cls,labHtml){const r=21,c=2*Math.PI*r,p=clamp(+pct||0,0,100);
  return `<div class=ring data-k="${kOf(label)}"><svg viewBox="0 0 50 50"><circle class="track" cx="25" cy="25" r="${r}"/><circle class="fill ${cls||''}" cx="25" cy="25" r="${r}" stroke-dasharray="${(p/100*c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 25 25)"/></svg><div class=rv>${inner}</div><div class=rl>${labHtml??esc(label)}</div></div>`}
 function statTile(label,value,unit,sub,pts,o={}){return `<div class=stat data-k="${o.k||kOf(label)}"><div class=l>${esc(label)}</div><div class=v>${value}<span class=u>${esc(unit||'')}</span></div>${pts&&pts.length>2?spark([{pts,cls:'dim'}],o):''}<div class=s>${sub||''}</div></div>`}
@@ -624,12 +630,12 @@ function kioskNode(n,h){const srvs=((h.llm||{}).servers||[]).filter(s=>s.model||
  /* prefill readout: per endpoint, because prefill is a property of the endpoint's own prompt
     processing, not of the node. A dash when the endpoint is idle — a 0 tok/s prefill figure is
     misleading, since prefill only exists while a prompt is being processed. */
- const pfLine=srvs.length&&pfsrv.length?`<div class=kllm><span class=mut>${esc(pfsrv.map(x=>x.model||'—').join(', '))}</span><b>${pfNow>0?fmtK(pfNow):'—'}<small> prefill tok/s</small></b>
+ const pfLine=srvs.length&&pfsrv.length?`<div class=kllm><b>${pfNow>0?fmtK(pfNow):'—'}<small> prefill tok/s</small></b>
    <span class=mut>${pfNow>0?'prompt processing':'idle'}</span></div>`:'';
- const tpsLine=srvs.length?`<div class=kllm><span class=mut>${esc(srvs.map(s=>s.model||'—').join(', '))}</span><b>${hasTok?gen.toFixed(0):'—'}<small> tok/s</small></b>
+ const tpsLine=srvs.length?`<div class=kllm><b>${hasTok?gen.toFixed(0):'—'}<small> tok/s</small></b>
    <span class=mut>${hasTok?`${fmtK(tok1h)} tok · ${Math.round(req1h)} req / 1h`:'no traffic / 1h'}</span></div>`
    :wk?`<div class=kllm><span class=mut>worker → ${esc(wk.worker_for||'head')}${wk.tp?' · tp '+esc(wk.tp):''}</span><b>—<small> tok/s</small></b>
-     <span class=mut>${esc(wk.model||'tensor-parallel')}</span></div>`
+     <span class=mut>tensor-parallel</span></div>`
    :`<div class=kllm><span class=mut>no model served</span><b>—<small> tok/s</small></b><span class=mut>idle</span></div>`;
  /* the 30-min trace fills the tile's middle: a 300x100 user-space box mapped exactly onto the
     measured pixels (none-scaling strokes keep the hairlines crisp); flat lines sit 2px above
@@ -643,7 +649,7 @@ function kioskNode(n,h){const srvs=((h.llm||{}).servers||[]).filter(s=>s.model||
  const dk=(h.disks||[]).map(d=>{const p=d.size?100*(1-(d.avail||0)/d.size):null;
   return `<span title="${esc(d.mount)}">${esc(d.mount.replace(/^\/Volumes\//,''))}</span>${bar(p,false,'disk')}<b class="${p>90?'bad':p>75?'warn':''}">${fmtBytes(d.avail)}<small> free</small></b>`}).join('');
  const disks=dk?`<div class=kdisks data-k=disk>${dk}</div>`:'';
- return `<div class="knode ${up?'':'down'}"><div class=kh><span class="dot ${up?'ok':'bad'}"></span><b>${esc(n)}</b>
+ return `<div class="knode ${up?'':'down'}"><div class=kh><span class="dot ${up?'ok':'bad'}"></span><b>${esc(n)}</b><span class=kmodels>${modelPills(h.llm)}</span>
    ${h.load1!=null?`<span class=kload>load ${(+h.load1).toFixed(1)}</span>`:''}</div>
   <div class=kgrid><span>GPU</span><b>${h.gpu_util!=null?Math.round(h.gpu_util)+'%':'—'}</b><span>GPU temp</span>${t(h.gpu_temp,85)}
    <span>power</span><b>${h.gpu_power!=null?Math.round(h.gpu_power)+' W':'—'}</b><span>CPU temp</span>${t(h.sys_temp,90)}
@@ -759,8 +765,8 @@ function rControl(m){
    :`<div class="nst wk">${kv('llm','none')}${kv('disk io',`${esc(fmtBytes(M.disk_io))}<span class=u>/s</span>`)}${kv('root',`${Math.round(M.root_pct||0)}<span class=u>%</span>`)}</div>`;
   return `<div class="nrow ${state}" onclick="location.href='/#'+encodeURIComponent('${esc(n)}')" title="open in the dashboard" style="cursor:pointer">
    <div class=nid><div class=nm><span class="dot ${M.up?'ok':''}"></span>${esc(n)}${flags?`<span class=fl>${flags}</span>`:''}<span class=tjob>${M.gpu_power!=null?Math.round(M.gpu_power)+' W':''}</span></div>
-    <div class=md title="${esc(s0?s0.model:L.worker_model||'')}">${s0?esc(s0.model):L.worker_for?'worker for '+esc(L.worker_for):'—'}</div>
-    <div class=md>load ${M.load1??'—'}${M.containers?' · '+M.containers+' ctr':''}</div></div>
+    <div class=mdp>${modelPills(L)||'<span class=md>no model</span>'}</div>
+    <div class=md>${L.worker_for&&!s0?'worker for '+esc(L.worker_for)+' · ':''}load ${M.load1??'—'}${M.containers?' · '+M.containers+' ctr':''}</div></div>
    <div class=nrings title="${esc(ttl)}">
     ${ring(M.gpu_util,'gpu',`${M.gpu_util!=null?Math.round(M.gpu_util)+'%':'—'}`,'a',`gpu <b class="${tcls(M.gpu_temp)}">${deg(M.gpu_temp)}</b>`)}
     ${ring(M.cpu,'cpu',`${M.cpu!=null?Math.round(M.cpu)+'%':'—'}`,gcls(M.cpu)||'',`cpu <b class="${tcls(M.sys_temp)}">${deg(M.sys_temp)}</b>`)}
@@ -793,7 +799,7 @@ function rNodes(m){
   const gcls=v=>v>90?'bad':v>75?'warn':'';
   return `<div class="tile nc ${state}" onclick="location.href='/#'+encodeURIComponent('${esc(n)}')" title="open in the dashboard">
    <div class=nm><span class="dot ${M.up?'ok':''}"></span>${esc(n)}<span class=tjob>${M.gpu_power!=null?Math.round(M.gpu_power)+' W':''}</span></div>
-   <div class=sub>${s0?'<b style="color:var(--fg)">'+esc(s0.model)+'</b>'+(L.up===0?' <span class="tag bad">down</span>':''):L.worker_for?'TP worker for <b>'+esc(L.worker_for)+'</b>'+(L.worker_model?' · '+esc(L.worker_model):''):'no LLM server'}${M.load1!=null?' · load '+M.load1:''}</div>
+   <div class=sub>${modelPills(L)}${s0?(L.up===0?' <span class="tag bad">down</span>':''):L.worker_for?' TP worker for <b>'+esc(L.worker_for)+'</b>':'no LLM server'}${M.load1!=null?' · load '+M.load1:''}</div>
    <div class=rings>
     ${ring(M.gpu_util,'gpu',`${M.gpu_util!=null?Math.round(M.gpu_util)+'%':'—'}<small>${M.gpu_temp!=null?fmtT(M.gpu_temp):''}</small>`,'a')}
     ${ring(M.cpu,'cpu',`${M.cpu!=null?Math.round(M.cpu)+'%':'—'}<small>load ${M.load1??'—'}</small>`,gcls(M.cpu)||'')}
@@ -1138,8 +1144,8 @@ function tileLive(M,up){const sp=M.spark||{};
  <div class=flags><span class=tnext>up ${esc(up.trim().slice(0,12))}</span>${fl}</div>`}
 function llmLine(L){if(!L)return '';
  const sv=(L.servers||[]).filter(s=>s.model);
- if(!sv.length)return L.worker_for?`<div class=mcell><span>llm</span><span class="mv wk">TP worker for ${esc(L.worker_for)} · ${esc(L.worker_model||'')}</span><span></span></div>`:'';
- return sv.map(s=>`<div class=mcell data-k=llm><span>llm</span><span class=mv title="${esc(s.model)}">${esc(s.model)} · ${s.running??0} run${s.waiting?' / '+s.waiting+' wait':''} · ${Math.round(s.gen_tps||0)} tok/s${s.kv_pct!=null?' · kv '+Math.round(s.kv_pct)+'%':''}</span>${spark([{pts:(s.spark||{}).gen_tps,cls:'a'}])}</div>`).join('')}
+ if(!sv.length)return L.worker_for?`<div class=mllmp>${modelPills(L)}</div><div class=mcell><span>llm</span><span class="mv wk">TP worker for ${esc(L.worker_for)}</span><span></span></div>`:'';
+ return sv.map(s=>`<div class=mllmp><span class="mpill${L.up===0?' down':''}" title="${esc(s.model)}">${esc(s.model)}</span></div><div class=mcell data-k=llm><span>llm</span><span class=mv>${s.running??0} run${s.waiting?' / '+s.waiting+' wait':''} · ${Math.round(s.gen_tps||0)} tok/s${s.kv_pct!=null?' · kv '+Math.round(s.kv_pct)+'%':''}</span>${spark([{pts:(s.spark||{}).gen_tps,cls:'a'}])}</div>`).join('')}
 /* the host's primary scheduled profile (system if scheduled) */
 function schedRow(s,host){const rs=((s&&s.schedule&&s.schedule.rows)||[]).filter(r=>r.host==host&&r.enabled);
  return rs.find(r=>r.profile=='system')||rs[0]||null}
@@ -1354,8 +1360,8 @@ function rCluster(m){
  let tps=0,run=0,wait=0,models=0,gpuW=0;
  const rows=names.map(n=>{const M=H[n]||{},L=M.llm||{},sv=(L.servers||[]).filter(s=>s.model);
   sv.forEach(s=>{tps+=s.gen_tps||0;run+=s.running||0;wait+=s.waiting||0;models++});gpuW+=M.gpu_power||0;
-  const llm=sv.length?sv.map(s=>`<div class=md title="${esc(s.model)}">${esc(s.model)}${L.up===0?' <span class="tag bad">down</span>':''}</div>`).join('')
-   :L.worker_for?`<div class="md wk">worker for ${esc(L.worker_for)}</div>`:'<div class="md wk">—</div>';
+  const llm=sv.length?`<div class=mdp>${modelPills(L)}</div>`
+   :L.worker_for?`<div class=mdp>${modelPills(L)}</div><div class="md wk">worker for ${esc(L.worker_for)}</div>`:'<div class="md wk">—</div>';
   const s0=sv[0]||{},sp=M.spark||{};
   const cell=(v,f,cls)=>`<td class="n ${cls||''}">${v==null?'<span class=u>—</span>':f(v)}</td>`;
   const ms=v=>v==null?'—':v<1?Math.round(v*1000)+'<span class=u>ms</span>':v.toFixed(1)+'<span class=u>s</span>';   /* null-safe: engines without latency histograms (tensorfold) */
