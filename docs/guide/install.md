@@ -36,7 +36,7 @@ backup.
 | Need | Linux | macOS |
 |---|---|---|
 | Service manager | systemd | launchd (built in) |
-| Python ≥ 3.11, standard library only | the distribution's `python3` | Homebrew's (`brew install python`); macOS's own `/usr/bin/python3` is too old |
+| Python ≥ 3.11, standard library only | the distribution's `python3`; on Debian and Ubuntu also `apt install python3-venv` | Homebrew's (`brew install python`); macOS's own `/usr/bin/python3` is too old |
 | `openssl`, `htpasswd` | `apt install openssl apache2-utils` | ship with macOS |
 | `ssh`, `curl` | `apt install openssh-client curl` | ship with macOS |
 | restic, rest-server | `noctyx setup tools` installs them | `noctyx setup tools` installs them |
@@ -56,8 +56,8 @@ in [`components.py`](../../src/noctyx/components.py).
 
 ## 1. Install the package
 
-Install from a checkout into its own virtual environment. The services run the Python interpreter that ran the
-setup.
+Install into its own virtual environment, from a checkout or from a release's wheel. The services run the Python
+interpreter that ran the setup.
 
 ```bash
 git clone https://github.com/BobClawblaw/noctyx.git /opt/noctyx-src
@@ -66,6 +66,10 @@ sudo /opt/noctyx/bin/pip install /opt/noctyx-src
 sudo ln -sf /opt/noctyx/bin/noctyx /usr/local/bin/noctyx
 noctyx --version
 ```
+
+To install a release instead of a checkout, download `noctyx-<version>-py3-none-any.whl` and `SHA256SUMS` from the
+[releases page](https://github.com/BobClawblaw/noctyx/releases), check the file with `sha256sum -c`, and give the
+wheel to `pip install` in place of `/opt/noctyx-src`.
 
 `noctyx` with no arguments prints the banner and the command list. `noctyx -h` lists every orchestrator command.
 
@@ -387,6 +391,10 @@ sudo noctyx setup verify --no-canary # the checks only
 | hosts | each node reachable with the agent installed; a Mac head's Time Machine (a destination, a backup in the last two days) |
 | round trip | 1 MiB of random data backed up through the endpoint, restored, compared byte for byte, then the snapshot forgotten on the head |
 
+On a new site, run it once now and again after step 5. Until the nodes have their agent, the `hosts` checks fail
+with *reachable, no agent*, a node's metrics scrape is down, and `verify` exits 1. The round trip at the end still
+proves the head: it runs through the endpoint on the head itself.
+
 `✓` passes, `✗` fails, and `!` is a warning (the assistant, escrow, Time Machine, LLM scrapes). With failures,
 `verify` exits 1 and asks the assistant about them.
 
@@ -402,7 +410,7 @@ Then, on the head:
 ```bash
 sudo noctyx install-agent --host gpu-01            # one node
 sudo noctyx install-agent                          # every Linux host Noctyx backs up
-sudo noctyx install-agent --host gpu-01 --profile config
+sudo noctyx install-agent --host gpu-01 --profile config   # the node's own backup unit runs this profile
 ```
 
 `install-agent` skips a macOS host: Macs are monitored, never backed up. A host entry with `"local": true` (the
@@ -415,7 +423,8 @@ For each node, `install-agent`:
 3. installs the CA into `<node_etc>/tls/ca.crt` and the system trust store
 4. pipes the repository key, the endpoint password and the repository URL through stdin into root-only files, so
    none of them appear on a command line
-5. writes `client.conf`, the exclusions and the profile's paths
+5. writes `client.conf`, the exclusions and the paths of every profile in the site config, so a backup of any
+   profile works
 6. adds a `noctyx-backup.service`
 7. proves the repository opens with a `restic snapshots` unlock test
 8. runs `policy-apply` for that host: per-host exclusions, Docker volumes and database dumps, as the site's
