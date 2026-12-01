@@ -2,7 +2,7 @@
 
 <p align="center">
   <img alt="status: alpha" src="https://img.shields.io/badge/status-alpha-f5a524">
-  <img alt="version 0.9.6" src="https://img.shields.io/badge/version-0.9.6-38e1ff">
+  <img alt="version 0.9.7" src="https://img.shields.io/badge/version-0.9.7-38e1ff">
   <img alt="license: PolyForm Noncommercial 1.0" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0-e16087">
   <img alt="python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white">
   <img alt="no dependencies" src="https://img.shields.io/badge/dependencies-none%20(stdlib)-2ea043">
@@ -22,7 +22,7 @@ LLM that explains what it sees, and **heals** what breaks. Built for DGX Spark p
 small inference clusters. The head runs on Linux or macOS; the machines it backs up are Linux, and a Mac is
 monitored (Time Machine backs it up).
 
-> **Status: alpha (0.9.6).** Extracted from a single-site implementation that has run a production GPU
+> **Status: alpha (0.9.7).** Extracted from a single-site implementation that has run a production GPU
 > cluster since 2026-09; that cluster now runs on Noctyx. See [docs/PLAN.md](docs/PLAN.md) for what is built,
 > what was added lately and what is still open.
 
@@ -37,6 +37,14 @@ monitored (Time Machine backs it up).
 <p align="center"><img src="docs/screenshots/phosphor-dashboard.png" alt="The Noctyx dashboard in the Phosphor theme: fleet throughput, GPU power, per-node LLM, CPU, memory and network, storage tiers" width="100%"></p>
 
 <p align="center"><img src="docs/assets/noctyx-architecture.svg" alt="Noctyx 0.9.6 architecture: head node, GPU slots and managed nodes, 3-2-1 backup targets and external alerting" width="100%"></p>
+
+## New in 0.9.7
+
+- **Model pills:** the model each machine serves is a pill beside its name on the kiosk, the cluster views and the fleet tiles; a tensor-parallel worker's is dashed, an endpoint that does not answer is red.
+- **Script recipes prepare before the switch:** `recipe-deploy` checks that the slot's user can reach Docker and runs the recipe's build and download (`scripts/prepare.sh`, or the catalog's `prepare`) while the current model keeps serving ([recipes guide](docs/guide/recipes.md)).
+- **A replaced model leaves the displays** when its live gauges do, instead of lingering for an hour.
+- **Answer check:** up to 400 tokens a prompt, so a model that always reasons first still reaches its reply.
+- **Hugging Face harvest on macOS hosts.**
 
 ## New in 0.9.6
 
