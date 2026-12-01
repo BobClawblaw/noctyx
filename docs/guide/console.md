@@ -54,7 +54,7 @@ collapse it with ▾. The layout is saved in the browser. **Reset panel layout**
 | Panel | Shows |
 |---|---|
 | Cluster | fleet tokens/s, running requests, GPU power, tokens generated in 24 h, network, health. One row per node, with a pill for each model it serves ([model pills](#cluster-cluster)) |
-| Fleet | a card per node: CPU, GPU, temperature and power, network, memory, disk, the model it serves (a pill on its own line), uptime, its next scheduled backup |
+| Fleet | a card per node: CPU, GPU, temperature and power, network, memory, disk, GPU memory (*vram*), the model it serves (a pill on its own line), uptime, its next scheduled backup |
 | Machine Report | the selected node, with tabs **overview, llm, network, storage, gpu, health** (with its ssh logins, RoCE ports and NFS mounts: [early warnings](signals.md)), **backups**, and *backup now* / *verify now* (backed-up hosts only) |
 | Storage Tiers | NAS free and used space, size per repository, growth forecast |
 | Alerts | firing alerts with LLM triage (when an assistant is configured), and the actions on them listed below the table |
@@ -266,6 +266,9 @@ use `noctyx console-set`.
 
 - in its header, the node's name and a pill for each model it serves ([model pills](#cluster-cluster));
 - every model it serves, with its own tok/s;
+- GPU memory, as used / total. A card with its own memory shows what is used of the card. A unified-memory GPU
+  (a DGX Spark) shows what its GPU processes hold, against the machine's memory. A machine that reports neither
+  (a Mac) shows a dash. The Cluster rows, the dashboard's cluster table and the Fleet tiles show the same number;
 - its 30-minute GPU and CPU traces;
 - the space left on each of its own disks, one row per device, `/` first. On a Mac `/` is the data volume. Network
   shares, boot and system volumes, Time Machine snapshots and anything under 5 GB are left out.
