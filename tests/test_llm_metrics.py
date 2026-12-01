@@ -30,3 +30,9 @@ def test_a_replaced_model_is_not_shown(monkeypatch):
 @pytest.mark.parametrize("kw", [{"up": "0"}, {"found": ("new", "old")}, {"fail": "running"}])
 def test_rows_stay_when_the_scrape_fails_or_the_model_is_discovered(monkeypatch, kw):
     assert _rows(monkeypatch, **kw) == {"new", "old"}
+
+
+def test_gpu_memory_is_a_fleet_number_with_a_unified_memory_fallback():
+    used = console.FLEET_Q["gpu_mem_used"]
+    assert "noctyx_gpu_memory_used_bytes" in used and " or " in used and "noctyx_gpu_process_memory_bytes" in used
+    assert "noctyx_gpu_memory_total_bytes" in console.FLEET_Q["gpu_mem_total"]

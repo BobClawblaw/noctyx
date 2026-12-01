@@ -1015,6 +1015,10 @@ FLEET_Q = {   # instant, all hosts at once: one query per number on the tiles
     "gpu_util": 'max by(host)(noctyx_gpu_utilization_percent{host!=""})',
     "gpu_temp": 'max by(host)(noctyx_gpu_temperature_celsius{host!=""})',
     "gpu_power": 'sum by(host)(noctyx_gpu_power_watts{host!=""})',
+    # a card with its own memory reports used and total; a unified-memory GPU (GB10) has no total of its own, so
+    # used is what its compute processes hold and the console sets it against the machine's memory
+    "gpu_mem_used": 'sum by(host)(noctyx_gpu_memory_used_bytes{host!=""}) or max by(host)(noctyx_gpu_process_memory_bytes{host!=""})',
+    "gpu_mem_total": 'sum by(host)(noctyx_gpu_memory_total_bytes{host!=""})',
     # CPU/SoC: AMD k10temp Tctl / Intel package, else the ACPI zones (GB10), else macmon (Mac)
     "sys_temp": 'max by(host)(node_hwmon_temp_celsius{host!=""} * on(host,instance,chip,sensor) group_left() node_hwmon_sensor_label{label=~"Tctl|Tdie|Package id 0",host!=""}) or max by(host)(node_thermal_zone_temp{host!=""}) or max by(host)(noctyx_system_temperature_celsius{host!=""})',
     "nvme_temp": 'max by(host)(node_hwmon_temp_celsius{chip=~"nvme.*",host!=""})',
