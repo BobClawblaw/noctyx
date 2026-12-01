@@ -139,8 +139,8 @@ What the engine does to the disk:
 4. It reinstalls the bootloader for the way the machine booted the stick (UEFI or BIOS), rebuilds the initramfs and
    writes a boot entry.
 
-The default exclusion list leaves out `/srv`, so nothing under `/srv` comes back. Check `noctyx policy-show` if you
-keep data there.
+A snapshot taken by 0.9.9 or earlier has nothing under `/srv`: the baseline exclusion list left it out until
+1.0.0. `noctyx policy-show` shows what a site leaves out now.
 
 ### Before you build: the inventory
 

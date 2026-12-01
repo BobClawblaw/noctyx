@@ -46,6 +46,14 @@ def test_common_exclusions_take_site_extras():
     assert "/data/**" in text and "/boot" not in [l.strip() for l in text.splitlines()]
 
 
+def test_only_noctyxs_own_storage_under_srv_is_left_out():
+    from noctyx import orchestrator as o
+    c = {**o.cfg(), "server": {**o.cfg()["server"], "repo_root": "/srv/noctyx/repos"}, "hf_mirror": {"store": "/srv/noctyx/hf-mirror/"}}
+    lines = [l.strip() for l in o.common_exclusions(c).splitlines()]
+    assert "/srv" not in lines and "/srv/**" not in lines
+    assert "/srv/noctyx/repos/**" in lines and "/srv/noctyx/hf-mirror/**" in lines
+
+
 def test_agent_result_parsing_reads_the_sites_token_and_noctyxs():
     from noctyx import orchestrator as o
     out = 'noise\nLEGACY_RESULT {"a": 1}\nNOCTYX_RESULT {"b": 2}\nOTHER_RESULT {"c": 3}\n'

@@ -1622,6 +1622,15 @@ def common_exclusions(c):
     """The baseline list every profile uses (unless it ships its own): the packaged one, plus this site's
     own separate mount points (`common_exclusions_extra`, e.g. a data volume backed up by its own profile)."""
     base = (NX_HOME / "agent" / "exclusions-common.conf").read_text()
+    # Noctyx's own bulk on the head: the repositories (a backup of the backups), the model mirror, the recovery
+    # images. Only these: the rest of /srv is the site's data and is backed up.
+    own = []
+    for d in ((c.get("server") or {}).get("repo_root"), (c.get("hf_mirror") or {}).get("store"), P.get("iso_dir"), P.get("vmtest_dir")):
+        d = (d or "").rstrip("/")
+        if d.startswith("/") and d != "" and f"{d}/**" not in own:
+            own.append(f"{d}/**")
+    if own:
+        base += "\n# ── Noctyx's own storage on the head (repositories, model mirror, recovery images) ──\n" + "\n".join(own) + "\n"
     extra = [x for x in (c.get("common_exclusions_extra") or []) if isinstance(x, str) and x.strip()]
     if extra:
         base += "\n# ── this site's own mount points (site config common_exclusions_extra) ──\n" + "\n".join(extra) + "\n"
@@ -3078,7 +3087,7 @@ def cmd_sudoers(a):
 def cmd_build_deb(a):
     """Build a Debian .deb package for the Linux node agent (pure stdlib, works on Linux & macOS)."""
     from noctyx import __version__, debpkg
-    out = a.out or f"noctyx-agent_{__version__}_all.deb"
+    out = a.out or f"noctyx-agent_{debpkg.deb_version()}_all.deb"
     p = debpkg.build_agent_deb(
         out, version=__version__, scoped_sudo_user=a.scoped_sudo_user,
         allow_reboot=a.allow_reboot, allow_recipes=a.allow_recipes,

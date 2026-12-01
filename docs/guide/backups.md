@@ -117,8 +117,11 @@ backup sends all of it.
 `noctyx install-agent --host gpu-01 --profile system` writes the profile's paths to
 `/etc/noctyx/profile-system.d/paths` on the node. Exclusions work as follows:
 
-- Every profile uses the packaged baseline list (`src/noctyx/agent/exclusions-common.conf`) plus the site's
+- Every profile uses the packaged baseline list (`src/noctyx/agent/exclusions-common.conf`), then Noctyx's own
+  storage on the head (the repositories, the model mirror and the recovery images), then the site's
   `common_exclusions_extra`.
+- `/srv` is backed up, apart from that storage. Up to 0.9.9 the baseline list left out all of `/srv`. To keep it
+  out, add `"/srv"` to `common_exclusions_extra` and run `sudo noctyx policy-apply`.
 - If the head node has `/etc/noctyx/exclusions-<profile>.conf`, that file replaces the baseline list for the
   profile. This suits a profile whose paths are separate mounts.
 - The agent never uses `--one-file-system`, so `/boot` and `/boot/efi` are always included.
