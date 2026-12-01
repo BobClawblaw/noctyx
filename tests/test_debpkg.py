@@ -61,3 +61,9 @@ def test_build_agent_deb_structure_and_permissions(tmp_path):
         assert r1.returncode == 0 and "Package: noctyx-agent" in r1.stdout
         r2 = subprocess.run(["dpkg-deb", "--contents", str(deb)], capture_output=True, text=True)
         assert r2.returncode == 0 and "./usr/local/bin/noctyx-agent" in r2.stdout
+
+
+def test_a_release_candidate_sorts_before_its_release():
+    from noctyx import debpkg
+    assert debpkg.deb_version("1.0.0rc1") == "1.0.0~rc1" and debpkg.deb_version("1.0.0") == "1.0.0"
+    assert debpkg.deb_version("0.9.9") == "0.9.9" and debpkg.deb_version("1.1.0b2") == "1.1.0~b2"

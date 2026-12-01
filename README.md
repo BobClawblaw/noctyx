@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/noctyx-banner.svg" alt="Noctyx — the night-shift operator for your AI cluster" width="100%"></p>
 
 <p align="center">
-  <img alt="version 0.9.9" src="https://img.shields.io/badge/version-0.9.9-38e1ff">
+  <img alt="version 1.0.0 rc1" src="https://img.shields.io/badge/version-1.0.0%20rc1-38e1ff">
   <img alt="license: PolyForm Noncommercial 1.0" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0-e16087">
   <img alt="python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white">
   <img alt="no dependencies" src="https://img.shields.io/badge/dependencies-none%20(stdlib)-2ea043">
@@ -21,7 +21,7 @@ LLM that explains what it sees, and **heals** what breaks. Built for DGX Spark p
 small inference clusters. The head runs on Linux or macOS; the machines it backs up are Linux, and a Mac is
 monitored (Time Machine backs it up).
 
-> **Version 0.9.9.** Extracted from a single-site implementation that has run a production GPU
+> **Version 1.0.0 rc1** (a release candidate: the last checks before 1.0.0). Extracted from a single-site implementation that has run a production GPU
 > cluster since 2026-09; that cluster now runs on Noctyx. See [docs/PLAN.md](docs/PLAN.md) for what is built,
 > what was added lately and what is still open.
 
@@ -36,6 +36,13 @@ monitored (Time Machine backs it up).
 <p align="center"><img src="docs/screenshots/phosphor-dashboard.png" alt="The Noctyx dashboard in the Phosphor theme: fleet throughput, GPU power, per-node LLM, CPU, memory and network, storage tiers" width="100%"></p>
 
 <p align="center"><img src="docs/assets/noctyx-architecture.svg" alt="Noctyx architecture: head node, GPU slots and managed nodes, 3-2-1 backup targets and external alerting" width="100%"></p>
+
+## New in 1.0.0 rc1
+
+- **A clean install works by the book.** Installing on blank machines from the release files found and fixed three faults: a fresh Linux head could not install its own backup agent, the guide's first backup (`--profile config`) failed because only one profile reached the nodes, and `noctyx setup` before `noctyx init` ended in a traceback.
+- **The restore engine rebuilds a machine.** In its first full drill it restored a UEFI machine with Ubuntu 24.04's stock layout onto a blank disk; the machine booted from that disk and its files matched the original's. It keeps every partition's number, makes each filesystem again with the UUID and label it had, handles a separate `/boot`, and installs the bootloader for the way the machine booted (UEFI or BIOS). Not yet run on real hardware or aarch64 ([restore guide](docs/guide/restore.md)).
+- **`/srv` is backed up.** The baseline exclusion list no longer leaves out all of `/srv`, only Noctyx's own storage there. **Upgrading:** a site that wants `/srv` left out adds `"/srv"` to `common_exclusions_extra` before it upgrades.
+- `noctyx install-agent` fails when a host's install fails, and building recovery media no longer needs `bzip2`.
 
 ## New in 0.9.9
 

@@ -683,7 +683,32 @@ def render_landing(version: str) -> str:
       <div class="section-head">
         <div class="section-kicker">This release</div>
         <h2>What's new in Noctyx {html.escape(version)}</h2>
-        <p>A GPU with its own memory shows a VRAM bar on the kiosk, and every guide has been rewritten to be read in one pass.</p>
+        <p>A release candidate. It was installed on blank machines from the release files, and its restore engine rebuilt a machine from a backup for the first time.</p>
+      </div>
+      <div class="bento-grid">
+        <div class="card">
+          <span class="card-tag">Install</span>
+          <h3>A clean install, by the guide</h3>
+          <p>Installing on blank machines found three faults, now fixed: a new Linux head could not install its own backup agent, the guide's first backup failed, and running <code>setup</code> before <code>init</code> ended in a traceback.</p>
+          <a class="card-link" href="docs/install.html">Install guide →</a>
+        </div>
+        <div class="card">
+          <span class="card-tag">Protect</span>
+          <h3>The restore engine rebuilds a machine</h3>
+          <p>In its first full drill it restored a UEFI machine onto a blank disk. The machine booted from that disk and its files matched the original's. The drill ran in a virtual machine; real hardware and aarch64 are still to come.</p>
+          <a class="card-link" href="docs/restore.html">Restore guide →</a>
+        </div>
+        <div class="card">
+          <span class="card-tag">Protect</span>
+          <h3><code>/srv</code> is backed up</h3>
+          <p>Backups used to leave out all of <code>/srv</code>. Now they leave out only Noctyx's own storage there. A site that wants <code>/srv</code> left out adds it to <code>common_exclusions_extra</code> before upgrading.</p>
+          <a class="card-link" href="docs/backups.html">Backups guide →</a>
+        </div>
+      </div>
+
+      <div class="section-head" style="margin-top:44px">
+        <div class="section-kicker">Earlier</div>
+        <h2>Added in 0.9.8 and 0.9.9</h2>
       </div>
       <div class="bento-grid">
         <div class="card">
@@ -693,7 +718,7 @@ def render_landing(version: str) -> str:
           <a class="card-link" href="docs/console.html">Console guide →</a>
         </div>
         <div class="card">
-          <span class="card-tag">Docs · 0.9.8</span>
+          <span class="card-tag">Docs</span>
           <h3>Guides in plain language</h3>
           <p>Every guide was edited: shorter sentences, terms explained where they first appear, and procedures as numbered steps. Commands and defaults were checked against the code.</p>
           <a class="card-link" href="docs/index.html">Read the docs →</a>

@@ -1,6 +1,6 @@
 # Noctyx — product plan
 
-**Status:** released (0.9.9). This tree is the home of the product; the code was extracted from
+**Status:** release candidate (1.0.0 rc1). This tree is the home of the product; the code was extracted from
 a private, single-site implementation that has run a real GPU cluster in production since 2026-09.
 **Date:** 2026-10-19 (status updated 2026-12-01)
 
@@ -222,7 +222,13 @@ Status of Phase 1:
 - *Watch:* VRAM as a bar on the kiosk and as used / total on the other views, only for a GPU with its own memory;
   a unified-memory machine shows none.
 
-Still open: `noctyx migrate`, a slot deployed end-to-end by Noctyx on the reference cluster, and a bare-metal restore drill on real hardware.
+**Added 2026-12-01 (1.0.0 rc1):**
+- *Install:* a clean install from the release files, on blank machines, by the guide: the head's own agent, every
+  profile's paths on the nodes, a failed agent install fails the command.
+- *Protect:* the restore engine's first full drill (an x86_64 UEFI virtual machine, a blank disk, files compared
+  with the original's); `/srv` is backed up apart from Noctyx's own storage.
+
+Still open: `noctyx migrate`, a slot deployed end-to-end by Noctyx on the reference cluster, and a bare-metal restore drill on real hardware (the drill so far ran in a virtual machine).
 
 **Phase 2 — Harden (3–4 weeks). Started 2026-10-19:** console accounts, themes and a settings drawer, About,
 Kiosk. The console accounts have:

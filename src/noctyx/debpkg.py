@@ -6,6 +6,7 @@ so packages can be built identically on Linux or macOS without requiring `dpkg-d
 """
 from __future__ import annotations
 
+import re
 import gzip
 import io
 import pathlib
@@ -81,6 +82,11 @@ def _service_unit(paths: dict) -> str:
     )
 
 
+def deb_version(version: str = __version__) -> str:
+    """A Python version as a Debian one: 1.0.0rc1 -> 1.0.0~rc1, so dpkg sorts a release candidate before its release."""
+    return re.sub(r"(?<=\d)(a|b|rc)(?=\d+$)", r"~\1", version)
+
+
 def build_agent_deb(
     out_path: str | pathlib.Path,
     version: str = __version__,
@@ -122,7 +128,7 @@ def build_agent_deb(
     installed_kb = max(1, (sum(len(c) for _, c, _ in data_entries) + 1023) // 1024)
     control_txt = (
         f"Package: noctyx-agent\n"
-        f"Version: {version}\n"
+        f"Version: {deb_version(version)}\n"
         f"Section: admin\n"
         f"Priority: optional\n"
         f"Architecture: all\n"
