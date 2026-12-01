@@ -193,13 +193,11 @@ function modelPills(L){L=L||{};const sv=(L.servers||[]).filter(s=>s.model);
  if(sv.length)return sv.map(s=>`<span class="mpill${L.up===0?' down':''}" title="${esc(s.model)}${L.up===0?' (not answering)':''}">${esc(s.model)}</span>`).join('');
  const wk=(L.topology||[]).find(t=>t.role=='worker'),m=L.worker_model||(wk||{}).model,f=L.worker_for||(wk||{}).worker_for;
  return m?`<span class="mpill tp" title="${esc(m)}: tensor-parallel worker for ${esc(f||'its head')}">${esc(m)}</span>`:''}
-/* GPU memory of a host: "30.7/32G" on a card with its own memory; on a unified-memory GPU what its processes hold,
-   against the machine's memory. null when the host reports none (a Mac). */
-function gpuMem(M){if(!M||M.gpu_mem_used==null)return null;
- const G=1073741824,u=M.gpu_mem_used/G,own=M.gpu_mem_total>0,tot=(own?M.gpu_mem_total:M.mem_total)/G;
- const pct=tot?clamp(100*u/tot,0,100):null;
- return {txt:`${u<99.5?u.toFixed(1):Math.round(u)}${tot?'/'+Math.round(tot):''}G`,pct,cls:'',   /* a model server fills its card on purpose: full is not a warning */
-  title:own?'GPU memory used / total':"memory held by GPU processes / the machine's memory (unified)"}}
+/* VRAM of a host whose GPU has its own memory: "30.7/32G" and the share used. null on a unified-memory GPU
+   (a DGX Spark, a Mac), whose GPU memory is the machine's memory and is shown as that. */
+function gpuMem(M){if(!M||M.gpu_mem_used==null||!(M.gpu_mem_total>0))return null;
+ const G=1073741824,u=M.gpu_mem_used/G,tot=M.gpu_mem_total/G;
+ return {txt:`${u<99.5?u.toFixed(1):Math.round(u)}/${Math.round(tot)}G`,pct:clamp(100*u/tot,0,100),cls:'',title:'GPU memory used / total'}}
 function ring(pct,label,inner,cls,labHtml){const r=21,c=2*Math.PI*r,p=clamp(+pct||0,0,100);
  return `<div class=ring data-k="${kOf(label)}"><svg viewBox="0 0 50 50"><circle class="track" cx="25" cy="25" r="${r}"/><circle class="fill ${cls||''}" cx="25" cy="25" r="${r}" stroke-dasharray="${(p/100*c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 25 25)"/></svg><div class=rv>${inner}</div><div class=rl>${labHtml??esc(label)}</div></div>`}
 function statTile(label,value,unit,sub,pts,o={}){return `<div class=stat data-k="${o.k||kOf(label)}"><div class=l>${esc(label)}</div><div class=v>${value}<span class=u>${esc(unit||'')}</span></div>${pts&&pts.length>2?spark([{pts,cls:'dim'}],o):''}<div class=s>${sub||''}</div></div>`}
@@ -660,10 +658,10 @@ function kioskNode(n,h){const srvs=((h.llm||{}).servers||[]).filter(s=>s.model||
   <div class=kgrid><span>GPU</span><b>${h.gpu_util!=null?Math.round(h.gpu_util)+'%':'—'}</b><span>GPU temp</span>${t(h.gpu_temp,85)}
    <span>power</span><b>${h.gpu_power!=null?Math.round(h.gpu_power)+' W':'—'}</b><span>CPU temp</span>${t(h.sys_temp,90)}
    <span>CPU</span><b>${h.cpu!=null?Math.round(h.cpu)+'%':'—'}</b><span>memory</span><b>${mem!=null?mem+'%':'—'}</b>
-   <span>GPU mem</span><b class="${gm?gm.cls:''}" title="${gm?gm.title:''}">${gm?gm.txt:'—'}</b><span>load</span><b>${h.load1!=null?(+h.load1).toFixed(1):'—'}</b></div>
+   ${gm?`<span>VRAM</span><b title="${gm.title}">${gm.txt}</b>`:''}<span>load</span><b>${h.load1!=null?(+h.load1).toFixed(1):'—'}</b></div>
   ${tr}
   <div class=kmeters><span>GPU</span>${bar(h.gpu_util,true,'gpu')}<span>CPU</span>${bar(h.cpu,true,'cpu')}
-   <span>MEM</span>${bar(mem,true,'mem')}<span>TEMP</span>${bar(h.gpu_temp!=null?h.gpu_temp/95*100:0,false,'temp')}</div>
+   <span>MEM</span>${bar(mem,true,'mem')}<span>TEMP</span>${bar(h.gpu_temp!=null?h.gpu_temp/95*100:0,false,'temp')}${gm?`<span title="${gm.title}">VRAM</span>${bar(gm.pct,true,'gpu')}`:''}</div>
   ${disks}${tpsLine}${pfLine}</div>`}
 /* the alerts page (alerts: 2): name + host + since + summary + the LLM triage, newest-severity first */
 function kioskAlerts(a){const L=(a.active||[]).slice().sort((x,y)=>({critical:0,warning:1,info:2})[x.severity]-({critical:0,warning:1,info:2})[y.severity]);
@@ -749,7 +747,7 @@ function rControl(m){
   const gcls=v=>v>90?'bad':v>75?'warn':'';
   const tcls=v=>v==null?'':v>=88?'bad':v>=78?'warn':'',deg=v=>v!=null?fmtT(v,1):'';
   const ttl=`cpu/soc ${fmtT(M.sys_temp)} · gpu ${fmtT(M.gpu_temp)}${M.nvme_temp!=null?' · nvme '+fmtT(M.nvme_temp):''}`;
-  const hy=M.hygiene||{},gm=gpuMem(M),gmk=gm?`<div title="${gm.title}"><span class=k>gpu mem</span><span class="v ${gm.cls}">${gm.txt}</span></div>`:'';
+  const hy=M.hygiene||{},gm=gpuMem(M),gmk=gm?`<div title="${gm.title}"><span class=k>vram</span><span class="v ${gm.cls}">${gm.txt}</span></div>`:'';
   const flags=[M.failed_units?goA({host:n,panel:'hygiene'},'warn',M.failed_units+' failed','failed units — fix in Hygiene'):'',M.reboot?goA({host:n,panel:'hygiene'},'warn','reboot','reboot required — Hygiene'):'',M.up===0?goA({host:n,panel:'detail',tab:'health'},'bad','no metrics','exporter down — Machine Report › health'):'',L.up===0&&sv.length?goA({host:n,panel:'detail',tab:'llm'},'bad','llm down','Machine Report › llm'):'',hy.items?goA({host:n,panel:'hygiene'},hy.warnings?'warn':'',hy.items+' hyg',hy.items+' housekeeping findings — Hygiene'):''].join('');
   const stats=s0?`<div class=nst>
     ${kv('run · wait',`${s0.running??0} · ${s0.waiting??0}`)}
@@ -824,7 +822,7 @@ function rNodes(m){
     ${s0?chart('tokens/s',[{pts:(s0.spark||{}).gen_tps,cls:slotOf(s0.model)}],v=>Math.round(v)+' tok/s',{span:'30m'})
         :chart('requests',[{pts:[]}],v=>v,{span:'30m'})}
    </div>
-   <div class=flags>${gpuMem(M)?`<span class="tag ${gpuMem(M).cls}" title="${gpuMem(M).title}">gpu mem ${gpuMem(M).txt}</span>`:''}${s0?`<span class=tag>root ${Math.round(M.root_pct||0)}%</span>`:''}${M.disk_io!=null?`<span class=tag>io ${esc(fmtBytes(M.disk_io))}/s</span>`:''}${M.failed_units?`<span class="tag warn">${M.failed_units} failed unit${M.failed_units>1?'s':''}</span>`:''}${M.reboot?'<span class="tag warn">reboot needed</span>':''}${M.containers?`<span class=tag>${M.containers} ctr</span>`:''}${s0&&s0.ttft_p50!=null?`<span class=tag>ttft ${s0.ttft_p50<1?Math.round(s0.ttft_p50*1000)+' ms':s0.ttft_p50.toFixed(1)+' s'}</span>`:''}</div>
+   <div class=flags>${gpuMem(M)?`<span class="tag ${gpuMem(M).cls}" title="${gpuMem(M).title}">vram ${gpuMem(M).txt}</span>`:''}${s0?`<span class=tag>root ${Math.round(M.root_pct||0)}%</span>`:''}${M.disk_io!=null?`<span class=tag>io ${esc(fmtBytes(M.disk_io))}/s</span>`:''}${M.failed_units?`<span class="tag warn">${M.failed_units} failed unit${M.failed_units>1?'s':''}</span>`:''}${M.reboot?'<span class="tag warn">reboot needed</span>':''}${M.containers?`<span class=tag>${M.containers} ctr</span>`:''}${s0&&s0.ttft_p50!=null?`<span class=tag>ttft ${s0.ttft_p50<1?Math.round(s0.ttft_p50*1000)+' ms':s0.ttft_p50.toFixed(1)+' s'}</span>`:''}</div>
   </div>`}).join('')+'</div>'}
 function loadLayout(){try{return JSON.parse(localStorage.getItem(LS))||{}}catch(e){return {}}}
 function saveLayout(){const L=Object.assign({},loadLayout());
@@ -1379,7 +1377,7 @@ function rCluster(m){
    <td class=n data-k=llm>${sv.length?`${s0.running??0}<span class=u> run</span>${s0.waiting?' <span class=warn>'+s0.waiting+' wait</span>':''} · ${Math.round(s0.gen_tps||0)}<span class=u> tok/s</span> ${spark([{pts:(s0.spark||{}).gen_tps,cls:'a'}])}${s0.decode_tps!=null?`<br><span class=u>decode</span> ${Math.round(s0.decode_tps)}<span class=u> tok/s per req</span>`:''}`:'<span class=u>—</span>'}</td>
    <td class="n lp">${sv.length?(s0.prefill_tps!=null?`${esc(fmtK(s0.prefill_tps))}<span class=u> tok/s</span>${s0.prefill_p50!=null?` · ${ms(s0.prefill_p50)}<span class=u> p50</span>`:''}${s0.prefill_share!=null?`<br><span class=u>${Math.round(s0.prefill_share)}% of busy time</span>`:''}`:'<span class=u>idle</span>'):'<span class=u>—</span>'}</td>
    <td class="n lp">${sv.length?`<span class="${s0.kv_pct>90?'bad':s0.kv_pct>70?'warn':''}">kv ${Math.round(s0.kv_pct||0)}%</span>${s0.ttft_p50!=null?' · ttft '+ms(s0.ttft_p50):''}${s0.queue_p50!=null&&s0.queue_p50>0.05?`<br><span class=u>queue</span> ${ms(s0.queue_p50)}`:''}`:'<span class=u>—</span>'}</td>
-   <td class=n data-k=gpu>${M.gpu_util!=null?`${Math.round(M.gpu_util)}% · <span class="${M.gpu_temp>85?'bad':M.gpu_temp>75?'warn':''}">${fmtT(M.gpu_temp)}</span> · ${Math.round(M.gpu_power)}W${gpuMem(M)?`<br><span class=u>mem</span> <span class="${gpuMem(M).cls}" title="${gpuMem(M).title}">${gpuMem(M).txt}</span>`:''}`:'<span class=u>—</span>'}</td>
+   <td class=n data-k=gpu>${M.gpu_util!=null?`${Math.round(M.gpu_util)}% · <span class="${M.gpu_temp>85?'bad':M.gpu_temp>75?'warn':''}">${fmtT(M.gpu_temp)}</span> · ${Math.round(M.gpu_power)}W${gpuMem(M)?`<br><span class=u>vram</span> <span class="${gpuMem(M).cls}" title="${gpuMem(M).title}">${gpuMem(M).txt}</span>`:''}`:'<span class=u>—</span>'}</td>
    <td class="n lp2" data-k=cpu>${M.cpu!=null?Math.round(M.cpu)+'%':'—'} ${spark([{pts:sp.cpu}],{max:100})}</td>
    <td class="n lp2">${M.mem_used!=null?Math.round(M.mem_used/1e9)+'<span class=u>/'+Math.round((M.mem_total||0)/1e9)+'G</span>':'<span class=u>—</span>'}</td>
    <td class=n data-k=net>↑${esc(fmtBits(M.net_tx))} ↓${esc(fmtBits(M.net_rx))}${M.fabric_tx!=null?`<br><span class=u>fabric</span> ↑${esc(fmtBits(M.fabric_tx))} ↓${esc(fmtBits(M.fabric_rx))}`:''}</td>

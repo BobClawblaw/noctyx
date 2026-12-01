@@ -32,7 +32,6 @@ def test_rows_stay_when_the_scrape_fails_or_the_model_is_discovered(monkeypatch,
     assert _rows(monkeypatch, **kw) == {"new", "old"}
 
 
-def test_gpu_memory_is_a_fleet_number_with_a_unified_memory_fallback():
-    used = console.FLEET_Q["gpu_mem_used"]
-    assert "noctyx_gpu_memory_used_bytes" in used and " or " in used and "noctyx_gpu_process_memory_bytes" in used
+def test_vram_is_a_fleet_number_only_for_cards_with_their_own_memory():
+    assert console.FLEET_Q["gpu_mem_used"] == 'sum by(host)(noctyx_gpu_memory_used_bytes{host!=""})'
     assert "noctyx_gpu_memory_total_bytes" in console.FLEET_Q["gpu_mem_total"]

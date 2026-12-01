@@ -810,7 +810,7 @@ html[data-style=phosphor] .kh b{font-family:var(--display);font-weight:400;lette
 html[data-style=phosphor] .km,html[data-style=phosphor] .kllm b{color:var(--k-llm);text-shadow:0 0 calc(10px * var(--gl)) color-mix(in srgb,var(--k-llm) 45%,transparent)}
 html[data-style=phosphor] .kmeters>span{font-family:var(--display);font-weight:400;font-size:8.5px;letter-spacing:.14em}
 html[data-style=phosphor] .kmeters>span:nth-child(1){color:var(--k-gpu)} html[data-style=phosphor] .kmeters>span:nth-child(3){color:var(--k-cpu)}
-html[data-style=phosphor] .kmeters>span:nth-child(5){color:var(--k-mem)} html[data-style=phosphor] .kmeters>span:nth-child(7){color:var(--k-temp)}
+html[data-style=phosphor] .kmeters>span:nth-child(5){color:var(--k-mem)} html[data-style=phosphor] .kmeters>span:nth-child(7){color:var(--k-temp)} html[data-style=phosphor] .kmeters>span:nth-child(9){color:var(--k-gpu)}
 /* effects: each one fixed layer that never repaints; the two moving ones animate transform / opacity only */
 html[data-style=phosphor][data-fx-scan=all] body::after,html[data-style=phosphor][data-fx-scan=kiosk] body.kiosk::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:60;
  background:repeating-linear-gradient(0deg,rgba(0,0,0,.17) 0 1px,transparent 1px 3px);will-change:opacity}
