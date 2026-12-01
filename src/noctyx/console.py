@@ -1129,6 +1129,7 @@ LLM_Q = {   # all keyed by (host, model_name)
     "tokens_1h": 'sum by(host,model_name)(increase(vllm:generation_tokens_total[1h]))',
     "requests_1h": 'sum by(host,model_name)(increase(vllm:request_success_total[1h]))',
 }
+LLM_LIVE = ("running", "waiting", "kv_pct")   # plain gauges: gone when the model stops being scraped
 LLM_SPARK = ("gen_tps", "running", "prompt_tps", "prefill_tps")
 LLM_TOPO = pathlib.Path(P["console_state"]) / "llm-topology.json"
 
@@ -1176,9 +1177,14 @@ def llm_metrics():
                 hosts[h]["servers"][m]["spark"][k] = [[int(float(t)), _num(v)] for t, v in r["values"]]
         except Exception as e:
             errors.append(f"llm spark {k}: {str(e)[:100]}")
-    for h in hosts.values():
-        h["servers"] = list(h["servers"].values())
     topo = llm_topology()
+    for hn, h in hosts.items():
+        # a replaced model stays in the look-back queries (tokens_1h) for an hour: keep what has a gauge now or is
+        # discovered; a host whose scrape fails, or a failed gauge query, keeps every row
+        found = {s.get("model") for s in ((topo.get("hosts") or {}).get(hn) or {}).get("servers", [])}
+        prune = h.get("up") != 0 and not any(e.startswith(f"llm {k}:") for e in errors for k in LLM_LIVE)
+        h["servers"] = [s for m, s in h["servers"].items()
+                        if not prune or m in found or any(k in s for k in LLM_LIVE)]
     for hn, t in (topo.get("hosts") or {}).items():
         d = hosts.setdefault(hn, {"servers": []})
         d["topology"] = t.get("servers", [])
