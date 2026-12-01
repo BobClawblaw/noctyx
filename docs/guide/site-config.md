@@ -365,6 +365,7 @@ sudo noctyx signals-set --json '{"growth_gb_per_hour": 500}'
 | `slots` | slots it may run on | **required** |
 | `env` | `UPPER_CASE` environment | `{}` |
 | `overrides` | extra `cluster.toml` sections (`spark`) | `{}` |
+| `prepare` | one-line build and download command (`script`), run before the switch; `false` runs nothing | `scripts/prepare.sh`, if `start.sh` uses it |
 
 ```bash
 sudo noctyx recipe-catalog --name my-model --json '{"repo": "https://github.com/example/recipe.git", "kind": "systemd", "slots": ["gpu"]}'

@@ -27,6 +27,14 @@ _UNIT = re.compile(r"^[A-Za-z0-9@._:-]{1,120}\.service$")
 PREBUILD_MIN_GIB = 40      # a pair head builds the next image while serving only with this much free
 
 
+# A script recipe whose start.sh drives docker, as the slot's user: the daemon must answer before anything is stopped
+# (its DRY_RUN never asks it). Exit 20.
+_DOCKER_CHECK = r"""if grep -qE '(^|[^[:alnum:]_])docker +(run|compose|info|image)' start.sh && ! grep -qE 'sudo +(-[a-zA-Z]+ +)*docker' start.sh; then
+  command -v docker >/dev/null || { echo "start.sh runs docker, which is not installed here"; exit 20; }
+  e=$(docker info 2>&1 >/dev/null) || { echo "start.sh runs docker, but $(id -un) cannot use it: $e"; echo "  sudo usermod -aG docker $(id -un)   # root-equivalent; or run the recipe as another user"; exit 20; }
+fi"""
+
+
 def _cm():
     from noctyx import orchestrator as cm
     return cm
@@ -399,6 +407,22 @@ sudo -u {q(user)} bash -c {q(put)} || exit 12
         r1, _ = cm._root_stream(c, h, script + f"asu {q(chk)} || exit 17\n")
         if r1:
             raise RuntimeError(f"start.sh check failed (rc={r1}): needs start.sh + stop.sh, and its DRY_RUN must pass")
+        if cm._root_stream(c, h, script + f"asu {q(f'cd {q(d)}' + chr(10) + _DOCKER_CHECK)} || exit 20\n")[0]:
+            raise RuntimeError(f"{user} on {h['name']} cannot run docker, which start.sh needs")
+        prep = cat.get("prepare")
+        if prep is None:
+            # the recipe's own build-and-download step, while the old one serves, when the head has room for a build
+            mem = cm._run_on(c, h, "awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo", timeout=20)
+            free_gib = int((mem.stdout or "0").strip() or 0)
+            if free_gib >= PREBUILD_MIN_GIB:
+                prep = ("if [ -x scripts/prepare.sh ] && grep -q scripts/prepare.sh start.sh; then "
+                        "echo '+ scripts/prepare.sh'; ./scripts/prepare.sh; fi")
+            else:
+                print(f"  {h['name']} has {free_gib} GiB free (< {PREBUILD_MIN_GIB}): start.sh prepares during the switch")
+        if prep:
+            r2, _ = cm._root_stream(c, h, script + f"asu {q(f'cd {q(d)} && set -a && . ./.env && set +a && {prep}')} || exit 19\n")
+            if r2:
+                raise RuntimeError(f"prepare failed (rc={r2})")
         rec["expect"] = []
     else:
         bld = f"cd {q(d)} && test -x setup.sh -a -x serve.sh && {_sh_env({k: v for k, v in env.items() if k != 'PORT'})} ./setup.sh"
@@ -448,6 +472,7 @@ alive() {{ curl -s -m 3 http://127.0.0.1:{port}{health_path} 2>/dev/null | grep 
 echo "== stop ({rec_label(frm)})"
 for u in {' '.join(q(u) for u in stop)}; do
   if systemctl is-enabled -q "$u" 2>/dev/null || systemctl is-active -q "$u" 2>/dev/null; then x systemctl disable --now "$u"; fi
+  systemctl reset-failed "$u" 2>/dev/null || true
 done"""]
     for dd in downs:
         dd = _tilde(dd, home)
@@ -473,14 +498,14 @@ if [ -n "$busy" ]; then echo "the GPU is still in use:"; echo "$busy"; exit 77; 
         b64 = base64.b64encode(to["unit_text"].encode()).decode()
         lines.append(f"[ -d {q(to['dir'])} ] || {{ echo 'checkout {to['dir']} is gone: prepare again'; exit 78; }}")
         lines.append(f"echo {b64} | base64 -d > /etc/systemd/system/{unit} && systemctl daemon-reload || exit 78")
-    lines.append(f"""x systemctl enable {q(unit)} >/dev/null 2>&1; x systemctl start --no-block {q(unit)} || exit 78
-t0=$(date +%s); n=0
+    lines.append(f"""x systemctl enable {q(unit)} >/dev/null 2>&1; t0=$(date +%s); n=0
+x systemctl start --no-block {q(unit)} || exit 78
 while :; do
   if alive && curl -s -m 3 http://127.0.0.1:{port}{health_path} | grep -q '"status": *"ok"' && curl -s -m 3 http://127.0.0.1:{port}{models_path} | grep -q '"id"'; then break; fi
   st=$(systemctl show -p ActiveState --value {q(unit)})
   if [ "$st" = failed ] || {{ [ "$st" = inactive ] && [ $(( $(date +%s) - t0 )) -gt 20 ]; }}; then
-    echo "{unit} is $st:"; journalctl -u {q(unit)} -n 40 --no-pager -o cat; exit 79; fi
-  if [ $(( $(date +%s) - t0 )) -gt {ht} ]; then echo "not serving after {ht}s"; journalctl -u {q(unit)} -n 20 --no-pager -o cat; exit 79; fi
+    echo "{unit} is $st:"; journalctl -u {q(unit)} --since "@$t0" -n 40 --no-pager -o cat; exit 79; fi
+  if [ $(( $(date +%s) - t0 )) -gt {ht} ]; then echo "not serving after {ht}s"; journalctl -u {q(unit)} --since "@$t0" -n 20 --no-pager -o cat; exit 79; fi
   n=$((n+1)); [ $((n % 12)) -eq 0 ] && echo "  loading… $(( $(date +%s) - t0 ))s ($st)"
   sleep 5
 done
@@ -887,6 +912,11 @@ def validate_catalog_entry(name, e, c):
             errs.append(f"{k}: an object")
     if any(not _ENVK.match(k) for k in (e.get("env") or {})):
         errs.append("env: UPPER_CASE names")
+    if "prepare" in e and e["prepare"] is not False and not (
+            isinstance(e["prepare"], str) and e["prepare"].strip() and "\n" not in e["prepare"]):
+        errs.append("prepare: a one-line command, or false")
+    if "prepare" in e and e.get("kind") != "script":
+        errs.append("prepare: script recipes only")
     return errs
 
 
@@ -908,7 +938,7 @@ def cmd_recipe_catalog(a):
         errs = validate_catalog_entry(a.name, e, c)
         if errs:
             sys.exit("invalid: " + "; ".join(errs))
-        cat[a.name] = {k: e[k] for k in ("repo", "ref", "kind", "slots", "env", "overrides") if k in e}
+        cat[a.name] = {k: e[k] for k in ("repo", "ref", "kind", "slots", "env", "overrides", "prepare") if k in e}
     r["catalog"] = cat
     cm._write_block("recipes", r)
     cm.audit("recipe-catalog", name=a.name, removed=bool(a.remove))

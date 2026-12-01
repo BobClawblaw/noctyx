@@ -83,6 +83,7 @@ sudo noctyx recipe-catalog --name qwen-27b --remove
 | `slots` | One or more slot names from `recipes.slots` |
 | `env` | Object of `UPPER_CASE` names. The recipe's environment, on top of the slot's `env`. |
 | `overrides` | `spark` only: `{section: {key: value}}` merged into `cluster.toml` |
+| `prepare` | `script` only: a one-line command run in the checkout while the old model serves (build, download), in place of `scripts/prepare.sh`; `false` runs nothing |
 
 Other fields are dropped.
 
@@ -94,7 +95,7 @@ Noctyx does not read `[deploy]` from `recipe.toml` yet. It drives a checkout by 
 |---|---|---|---|
 | `systemd` | `setup.sh` and `serve.sh`, both executable | `./setup.sh` with the environment below | `Type=simple`, `ExecStart=<dir>/serve.sh`, restart on failure, log in `<dir>/serve.log` |
 | `spark` | A `spark` Python package (`python3 -m spark …`) | `spark validate`. Then `spark image` if the head has at least 40 GiB free, and the weights download unless they share a cache folder with what serves now | `Type=oneshot`: `python3 -m spark up` / `python3 -m spark down` |
-| `script` | `start.sh` and `stop.sh`, both executable | Both exist. If `start.sh` mentions `DRY_RUN`, it runs once with `DRY_RUN=1` and must pass. | `Type=oneshot`: `ExecStart=start.sh`, `ExecStop=stop.sh` |
+| `script` | `start.sh` and `stop.sh`, both executable | Both exist. If `start.sh` mentions `DRY_RUN`, it runs once with `DRY_RUN=1` and must pass. If it runs `docker`, the slot's user must be able to reach the daemon. Then the catalog's `prepare`, or without one `scripts/prepare.sh` when `start.sh` uses it and the head has at least 40 GiB free. | `Type=oneshot`: `ExecStart=start.sh`, `ExecStop=stop.sh` |
 
 What each kind is given:
 
