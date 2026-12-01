@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Local-only noctyx hf-harvest for a mac backing its models into a mounted agentnas hub.
+"""Local-only noctyx hf-harvest for a mac backing its models into a mounted NAS hub.
 
 Runs the real noctyx.harvest.hf_harvest_host with this mac as a `local` head, so it discovers
-the machine's HF caches + --local-dir downloads and rsyncs missing blobs into agentnas's hub
+the machine's HF caches + --local-dir downloads and rsyncs missing blobs into the NAS's hub
 in HF layout. No SSH, no central: store is the mounted NAS share.
 """
 import argparse, getpass, json, os, pathlib, sys
