@@ -198,7 +198,7 @@ function modelPills(L){L=L||{};const sv=(L.servers||[]).filter(s=>s.model);
 function gpuMem(M){if(!M||M.gpu_mem_used==null)return null;
  const G=1073741824,u=M.gpu_mem_used/G,own=M.gpu_mem_total>0,tot=(own?M.gpu_mem_total:M.mem_total)/G;
  const pct=tot?clamp(100*u/tot,0,100):null;
- return {txt:`${u<99.5?u.toFixed(1):Math.round(u)}${tot?'/'+Math.round(tot):''}G`,pct,cls:own&&pct>97?'bad':own&&pct>90?'warn':'',
+ return {txt:`${u<99.5?u.toFixed(1):Math.round(u)}${tot?'/'+Math.round(tot):''}G`,pct,cls:'',   /* a model server fills its card on purpose: full is not a warning */
   title:own?'GPU memory used / total':"memory held by GPU processes / the machine's memory (unified)"}}
 function ring(pct,label,inner,cls,labHtml){const r=21,c=2*Math.PI*r,p=clamp(+pct||0,0,100);
  return `<div class=ring data-k="${kOf(label)}"><svg viewBox="0 0 50 50"><circle class="track" cx="25" cy="25" r="${r}"/><circle class="fill ${cls||''}" cx="25" cy="25" r="${r}" stroke-dasharray="${(p/100*c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 25 25)"/></svg><div class=rv>${inner}</div><div class=rl>${labHtml??esc(label)}</div></div>`}
