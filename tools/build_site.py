@@ -29,7 +29,7 @@ DOCS: list[tuple[str, str, str, str, str]] = [
     ("recipes", "docs/guide/recipes.md", "Model Recipes & Slots", "Deploy & Cache",
      "GPU slots, build-while-serving deploys, greedy answer checks, drift adoption, and GitHub discovery."),
     ("recipe-deploy", "docs/spec/recipe-deploy.md", "Recipe [deploy] Spec v0", "Deploy & Cache",
-     "Open declarative recipe.toml [deploy] specification for zero-adapter model deployments."),
+     "The recipe.toml [deploy] block: how a recipe tells Noctyx to start, stop and check it."),
     ("hf-mirror", "docs/guide/hf-mirror.md", "HF Model Mirror", "Deploy & Cache",
      "Deduplicated Hugging Face cache served as HF_ENDPOINT with optional atomic write-through caching."),
     ("backups", "docs/guide/backups.md", "Backups & 3-2-1 Targets", "Protect & Restore",
@@ -53,14 +53,14 @@ DOCS: list[tuple[str, str, str, str, str]] = [
     ("troubleshooting", "docs/guide/troubleshooting.md", "Troubleshooting", "Admin & Reference",
      "Common failure modes, error messages, lock recovery, TLS/SSH diagnostics, and recovery steps."),
     ("plan", "docs/PLAN.md", "Architecture & Roadmap", "Admin & Reference",
-     "Design principles, changelog milestones through 0.9.6, and open items on the roadmap."),
+     "Design principles, what each release added, and what is still open."),
 ]
 
 SCREENSHOTS: list[tuple[str, str, str, str]] = [
     ("phosphor-dashboard.png", "Phosphor Dashboard", "themes monitoring",
      "Instrument-panel aesthetic with segmented LED meters, oscilloscope traces, LCD numerals, and subsystem color coding."),
     ("phosphor-kiosk.png", "Phosphor Kiosk Wall", "themes monitoring",
-     "Full-screen wall display with optional CRT scanlines, fleet tok/s, GPU watts, per-node traces, and alerts."),
+     "The wall display: fleet tokens per second, GPU watts, one tile per machine with the model it serves as a pill beside its name."),
     ("phosphor-node.png", "Machine Report (Phosphor)", "themes monitoring",
      "Deep per-host inspection with subsystem-coded CPU, GPU, memory, network, power, temperature, and LLM panels."),
     ("phosphor-family.jpg", "The 10-Face Phosphor Family", "themes",
@@ -72,21 +72,21 @@ SCREENSHOTS: list[tuple[str, str, str, str]] = [
     ("node.png", "Machine Report & Health Tabs", "monitoring",
      "Overview, LLM, network, storage, GPU, health (SSH/RoCE/NFS signals), and backups with one-click backup/verify."),
     ("cluster.png", "Cluster Fleet Matrix", "monitoring",
-     "Dense systems-only fleet view: per-node gauges, LLM queue depth, 1-hour sparklines, and fleet totals."),
+     "Every machine on one screen: the model it serves, gauges, request and token rates, and fleet totals."),
     ("kiosk.png", "Kiosk (Noctyx Theme)", "monitoring",
-     "Zero-flicker wall display supporting scroll/shrink layouts, single-page pinning, or ?rotation=1 cycling."),
+     "The wall display in the Noctyx theme. It fits one screen by default, and can scroll, pin one page or rotate through pages."),
     ("recipes.png", "Recipes & GPU Slots", "deploy",
-     "Live GPU PIDs and lock waiters, greedy answer-check badges, build-while-serving deploys, and GitHub discovery."),
+     "What each GPU slot serves, who is using its GPU, the answer check, deploy and roll back, and recipes found on GitHub."),
     ("ask.png", "Ask Noctyx LLM Drawer", "deploy monitoring",
-     "Read-only cluster assistant grounded in live metrics, alerts, and logs — with secret redaction and safe action buttons."),
-    ("config.png", "Configuration & 0.9.6 Controls", "config",
+     "Ask a question about the cluster. The assistant looks up live metrics, alerts and logs, never sees secrets, and can offer a safe action as a button."),
+    ("config.png", "Configuration", "config",
      "Backup policies, discovered databases, HF mirror write-through, secondary 3-2-1 targets, alerting, and self-repair."),
     ("settings.png", "Display Settings Drawer", "themes config",
      "15 themes + custom colors, Phosphor CRT effects, °F/°C toggle, browser/account/site-default persistence."),
     ("menu.png", "Keyboard-First Navigation", "config",
      "Monitor, Deploy, Configure, and Kiosk menus with instant 1–6 hotkeys and Esc drawer dismissal."),
-    ("about.png", "About & Site Inventory (0.9.6)", "config",
-     "Live site summary showing Noctyx 0.9.6, Python/restic versions, host & slot counts, and docs shortcuts."),
+    ("about.png", "About", "config",
+     "The running version, the Python and restic versions, host and slot counts, and links to the docs."),
     ("login.png", "Role-Based Sign-In", "config",
      "scrypt-hashed accounts with viewer, operator, and admin roles plus immediate session invalidation on password change."),
 ]
@@ -142,7 +142,7 @@ def rewrite_link(href: str) -> str:
         return path_part
     if path_part.startswith("docs/screenshots/"):
         return "../screenshots/" + path_part.split("docs/screenshots/", 1)[1]
-    if path_part.startswith(("src/", "../../src/", "../src/", "tools/", "LICENSE")):
+    if path_part.startswith(("src/", "../../src/", "../src/", "tools/", "LICENSE", "examples/", "../../examples/", "../examples/")):
         rel = path_part.replace("../../", "").replace("../", "")
         return f"{REPO_URL}/blob/main/{rel}{anchor}"
     if path_part.endswith(".md"):
@@ -470,7 +470,7 @@ def shared_nav(base: str, version: str, active: str = "home", is_docs: bool = Fa
       </a>
     </div>
     <nav class="nav-links" aria-label="Primary">
-      <a href="{base}/index.html#new-096">What's New</a>
+      <a href="{base}/index.html#whats-new">What's New</a>
       <a href="{base}/index.html#pillars">Features</a>
       <a href="{base}/index.html#architecture">Architecture</a>
       <a href="{base}/index.html#screenshots">Screenshots</a>
@@ -501,7 +501,7 @@ def shared_modals_and_footer(base: str, version: str) -> str:
           <span class="ver-pill mono">v{html.escape(version)}</span>
         </a>
         <p style="margin:8px 0 0;font-size:0.88rem;color:var(--text-muted)">
-          The night-shift operator for your AI cluster. Deploy, cache, protect, watch, and heal — pure Python stdlib on the head, bash + restic on the nodes.
+          The night-shift operator for your AI cluster. It deploys models, caches them, backs up your machines, watches the fleet and repairs what breaks. Plain Python on the head node; bash and restic on the others.
         </p>
         <div class="btc-box">
           <div class="btc-head">
@@ -543,8 +543,8 @@ def shared_modals_and_footer(base: str, version: str) -> str:
       </div>
     </div>
     <div class="footer-bottom">
-      <span>Licensed under PolyForm Noncommercial 1.0.0 — free donationware via Bitcoin. Selling Noctyx or paid support is not permitted.</span>
-      <span>Built from repository docs with zero external dependencies.</span>
+      <span>Licensed under PolyForm Noncommercial 1.0.0. Free to use; donations in Bitcoin are welcome. Selling Noctyx or paid support for it is not permitted.</span>
+      <span>This site is built from the docs in the repository.</span>
     </div>
   </div>
 </footer>
@@ -553,7 +553,7 @@ def shared_modals_and_footer(base: str, version: str) -> str:
   <div class="search-modal">
     <div class="search-input-wrap">
       <span class="mono" style="color:var(--accent)">/</span>
-      <input id="search-input" type="search" placeholder="Search 17 guides, CLI commands, config keys, troubleshooting…" autocomplete="off">
+      <input id="search-input" type="search" placeholder="Search the guides, commands and config keys…" autocomplete="off">
       <kbd style="font-size:0.72rem;padding:2px 6px;border-radius:5px;border:1px solid var(--border);color:var(--text-dim)">ESC</kbd>
     </div>
     <div class="search-results" id="search-results"></div>
@@ -596,7 +596,7 @@ def render_landing(version: str) -> str:
 
     head = shared_head(
         f"Noctyx {version} — The night-shift operator for your AI cluster",
-        "Deploy model recipes safely, cache Hugging Face models locally, protect nodes with 3-2-1 restic backups, watch your fleet with LLM triage, and heal drift automatically.",
+        "One self-hosted console for a small GPU cluster: deploy model recipes, cache Hugging Face models, back up every machine, watch the fleet, and repair what breaks.",
         ".",
         version,
         "",
@@ -614,16 +614,16 @@ def render_landing(version: str) -> str:
     <div class="container">
       <div class="eyebrow">
         <span class="eyebrow-dot"></span>
-        <span>Free Noncommercial Donationware · PolyForm NC 1.0 · Zero Dependencies · v{html.escape(version)}</span>
+        <span>Free for noncommercial use · PolyForm NC 1.0 · no Python dependencies · v{html.escape(version)}</span>
       </div>
       <h1>The <span class="gradient-text">night-shift operator</span> for your AI cluster.</h1>
       <p class="hero-sub">
-        One self-hosted console that <strong>deploys</strong> model recipes safely, <strong>caches</strong> every Hugging Face model locally, <strong>protects</strong> your Linux nodes with 3-2-1 encrypted backups, <strong>watches</strong> GPU &amp; LLM telemetry with an assistant LLM, and <strong>heals</strong> what breaks.
+        One self-hosted console for a small GPU cluster. It <strong>deploys</strong> model recipes and rolls back if one fails, <strong>caches</strong> every Hugging Face model on your own storage, <strong>backs up</strong> your Linux machines, <strong>watches</strong> GPUs and model servers with an LLM that explains what it sees, and <strong>repairs</strong> what breaks.
       </p>
       <div class="hero-ctas">
-        <a class="btn btn-primary" href="docs/install.html">Get Started →</a>
-        <a class="btn btn-secondary" href="docs/index.html">Read Documentation (17 Guides)</a>
-        <a class="btn btn-secondary" href="#quickstart">Try Demo Locally</a>
+        <a class="btn btn-primary" href="docs/install.html">Get started →</a>
+        <a class="btn btn-secondary" href="docs/index.html">Read the docs ({len(DOCS)} guides)</a>
+        <a class="btn btn-secondary" href="#quickstart">Try the demo</a>
       </div>
 
       <div class="pillar-strip" aria-label="Five Pillars">
@@ -641,86 +641,117 @@ def render_landing(version: str) -> str:
           <div class="showcase-tabs" role="tablist" aria-label="Console preview views">
             <button class="showcase-tab active" type="button"
               data-src="screenshots/phosphor-dashboard.png"
-              data-caption="Phosphor Dashboard — Segmented LED meters, oscilloscope traces, fleet tok/s, GPU power, and storage tiers.">Phosphor Dashboard</button>
+              data-caption="The dashboard in the Phosphor theme: fleet tokens per second, GPU power, each machine and its model, and storage.">Phosphor Dashboard</button>
             <button class="showcase-tab" type="button"
               data-src="screenshots/phosphor-kiosk.png"
-              data-caption="Phosphor Kiosk — Zero-flicker wall display with CRT scanlines, live GPU watts, and per-model throughput.">Kiosk Wall</button>
+              data-caption="The kiosk wall display: one tile per machine, with the model it serves as a pill beside its name.">Kiosk</button>
             <button class="showcase-tab" type="button"
               data-src="screenshots/recipes.png"
-              data-caption="Recipes &amp; GPU Slots — Build while serving, GPU lock waiters, greedy answer checks, and measured-speed discovery.">Recipes</button>
+              data-caption="Recipes: what each GPU slot serves, deploy and roll back, and public recipes ranked by measured speed.">Recipes</button>
             <button class="showcase-tab" type="button"
               data-src="screenshots/ask.png"
-              data-caption="Ask Noctyx — Read-only LLM assistant grounded in live Prometheus metrics, alerts, logs, and safe action buttons.">Ask Noctyx</button>
+              data-caption="Ask Noctyx: questions about the cluster, answered from live metrics, alerts and logs.">Ask Noctyx</button>
             <button class="showcase-tab" type="button"
               data-src="screenshots/theme-ember-light.png"
-              data-caption="Ember Light — One of 15 built-in themes (plus 9-color custom themes) with light, dark, and system modes.">Ember Light</button>
+              data-caption="Ember in light mode, one of 15 themes. Each has light and dark modes, and you can set your own colours.">Ember Light</button>
           </div>
         </div>
         <div class="showcase-img-wrap">
-          <img data-showcase-img src="screenshots/phosphor-dashboard.png" alt="Phosphor Dashboard — Segmented LED meters, oscilloscope traces, fleet tok/s, GPU power, and storage tiers.">
+          <img data-showcase-img src="screenshots/phosphor-dashboard.png" alt="The dashboard in the Phosphor theme: fleet tokens per second, GPU power, each machine and its model, and storage.">
         </div>
         <div class="showcase-caption">
-          <span data-showcase-caption>Phosphor Dashboard — Segmented LED meters, oscilloscope traces, fleet tok/s, GPU power, and storage tiers.</span>
-          <span class="mono" style="font-size:0.76rem;color:var(--accent);white-space:nowrap">Click image to zoom ↗</span>
+          <span data-showcase-caption>The dashboard in the Phosphor theme: fleet tokens per second, GPU power, each machine and its model, and storage.</span>
+          <span class="mono" style="font-size:0.76rem;color:var(--accent);white-space:nowrap">Click the image to zoom</span>
         </div>
       </div>
 
       <!-- STATS RIBBON -->
       <div class="stats-ribbon">
-        <div class="stat-card"><div class="stat-val mono">0</div><div class="stat-lbl">External Python Deps</div></div>
-        <div class="stat-card"><div class="stat-val mono">15</div><div class="stat-lbl">Instrument-Panel Themes</div></div>
-        <div class="stat-card"><div class="stat-val mono">3-2-1</div><div class="stat-lbl">Encrypted Restic Tiers</div></div>
-        <div class="stat-card"><div class="stat-val mono">Linux + Mac</div><div class="stat-lbl">systemd &amp; launchd Head</div></div>
-        <div class="stat-card"><div class="stat-val mono">x86 + ARM</div><div class="stat-lbl">Dual-Arch Recovery ISO</div></div>
-        <div class="stat-card"><div class="stat-val mono">290+</div><div class="stat-lbl">Automated Cluster Tests</div></div>
+        <div class="stat-card"><div class="stat-val mono">0</div><div class="stat-lbl">Python packages to install</div></div>
+        <div class="stat-card"><div class="stat-val mono">15</div><div class="stat-lbl">Console themes</div></div>
+        <div class="stat-card"><div class="stat-val mono">3-2-1</div><div class="stat-lbl">Backups with restic</div></div>
+        <div class="stat-card"><div class="stat-val mono">Linux + Mac</div><div class="stat-lbl">Head node runs on either</div></div>
+        <div class="stat-card"><div class="stat-val mono">x86 + ARM</div><div class="stat-lbl">One recovery stick boots both</div></div>
+        <div class="stat-card"><div class="stat-val mono">300+</div><div class="stat-lbl">Automated tests</div></div>
       </div>
     </div>
   </section>
 
-  <!-- NEW IN 0.9.6 -->
-  <section class="section" id="new-096">
+  <!-- WHAT'S NEW -->
+  <section class="section" id="whats-new">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">Release Spotlight</div>
+        <div class="section-kicker">This release</div>
         <h2>What's new in Noctyx {html.escape(version)}</h2>
-        <p>Built from production GPU cluster operations — shipping declarative recipes, 3-2-1 offsite copies, write-through model caching, phone/chat alerting, and least-privilege node packaging.</p>
+        <p>You can now see at a glance which model every machine serves, and Docker-based recipes build before the running model is stopped.</p>
       </div>
       <div class="bento-grid">
         <div class="card">
-          <span class="card-tag">Deploy · Spec v0</span>
-          <h3>Declarative <code>recipe.toml</code> <code>[deploy]</code></h3>
-          <p>Repositories declaring the open <code>[deploy]</code> spec are discovered automatically by <code>noctyx recipe-discover</code> and deployed with zero custom shell adapters.</p>
+          <span class="card-tag">Watch</span>
+          <h3>Model pills on every display</h3>
+          <p>The model a machine serves is a pill beside its name on the kiosk, the cluster views and the fleet tiles. A dashed pill is a worker for another node's model. A red pill is an endpoint that does not answer.</p>
+          <a class="card-link" href="docs/console.html">Console guide →</a>
+        </div>
+        <div class="card">
+          <span class="card-tag">Deploy</span>
+          <h3>Script recipes build before the switch</h3>
+          <p>For a recipe driven by <code>start.sh</code>, Noctyx checks that the slot's user can reach Docker, then runs the recipe's build and download while the current model keeps serving.</p>
+          <a class="card-link" href="docs/recipes.html">Recipes guide →</a>
+        </div>
+        <div class="card">
+          <span class="card-tag">Watch</span>
+          <h3>A replaced model leaves the displays</h3>
+          <p>After a switch, the old model disappears as soon as it stops being scraped. It used to stay on screen for up to an hour.</p>
+          <a class="card-link" href="docs/console.html">Console guide →</a>
+        </div>
+        <div class="card">
+          <span class="card-tag">Deploy</span>
+          <h3>Answer check with room to think</h3>
+          <p>The hourly check that asks each model four fixed prompts now allows up to 400 tokens a reply, so a model that always reasons first still reaches its answer.</p>
+          <a class="card-link" href="docs/recipes.html">Recipes guide →</a>
+        </div>
+      </div>
+
+      <div class="section-head" style="margin-top:44px">
+        <div class="section-kicker">Earlier</div>
+        <h2>Added in 0.9.6</h2>
+      </div>
+      <div class="bento-grid">
+        <div class="card">
+          <span class="card-tag">Deploy</span>
+          <h3>Recipes that describe themselves</h3>
+          <p>A repository with a <code>[deploy]</code> block in <code>recipe.toml</code> tells Noctyx how to start, stop and check it. <code>noctyx recipe-discover</code> finds such repositories, and they deploy without an adapter script.</p>
           <a class="card-link" href="docs/recipe-deploy.html">Read the spec →</a>
         </div>
         <div class="card">
-          <span class="card-tag">Protect · 3-2-1</span>
-          <h3>Secondary Offsite Backup Targets</h3>
-          <p>Copy primary restic snapshots incrementally (<code>--copy-chunker-params</code>) to S3, Backblaze B2, remote REST, SFTP, or USB disks via <code>noctyx copy --target</code> or the Config UI.</p>
-          <a class="card-link" href="docs/backups.html#secondary-3-2-1-backup-targets-copy---target">Configure targets →</a>
+          <span class="card-tag">Protect</span>
+          <h3>A second copy of your backups</h3>
+          <p>Copy snapshots to S3, Backblaze B2, a remote REST server, SFTP or a USB disk with <code>noctyx copy --target</code> or from the Configuration page. Only new data is sent.</p>
+          <a class="card-link" href="docs/backups.html#secondary-3-2-1-backup-targets-copy---target">Backup targets →</a>
         </div>
         <div class="card">
-          <span class="card-tag">Cache · Mirror</span>
-          <h3>Atomic Write-Through HF Mirror</h3>
-          <p>Enable <code>hf_mirror.write_through</code> to stream cache misses directly into the shared store with SHA-256 verification and atomic rename — first pull caches for the whole cluster.</p>
+          <span class="card-tag">Cache</span>
+          <h3>The mirror fills itself</h3>
+          <p>With <code>hf_mirror.write_through</code> on, a model the mirror does not have yet is saved to shared storage while it downloads and checked against its SHA-256. The first pull caches it for every machine.</p>
           <a class="card-link" href="docs/hf-mirror.html">Mirror guide →</a>
         </div>
         <div class="card">
-          <span class="card-tag">Watch · Alerting</span>
-          <h3>Phone, Chat &amp; Email Routing + macOS</h3>
-          <p>Route Alertmanager notifications to ntfy, Pushover, Slack, Telegram, SMTP, or webhooks — now including full Alertmanager <code>launchd</code> support on macOS head nodes.</p>
+          <span class="card-tag">Watch</span>
+          <h3>Alerts on your phone</h3>
+          <p>Send alerts to ntfy, Pushover, Slack, Telegram, email or a webhook. This works on a macOS head node too.</p>
           <a class="card-link" href="docs/install.html#packaging-least-privilege-nodes-096">Alerting setup →</a>
         </div>
         <div class="card">
-          <span class="card-tag">Ops · Packaging</span>
-          <h3>Pure-Stdlib <code>.deb</code> &amp; Scoped Sudoers</h3>
-          <p>Build an installable <code>noctyx-agent_&lt;ver&gt;_all.deb</code> anywhere with <code>noctyx build-deb</code> (no <code>dpkg-deb</code> required) and install least-privilege <code>/etc/sudoers.d/noctyx</code> rules.</p>
-          <a class="card-link" href="docs/install.html">Packaging guide →</a>
+          <span class="card-tag">Install</span>
+          <h3>A <code>.deb</code> for the nodes</h3>
+          <p><code>noctyx build-deb</code> builds the node agent as a Debian package on any machine. <code>noctyx sudoers</code> prints sudo rules that allow only what the head node needs.</p>
+          <a class="card-link" href="docs/install.html#packaging-least-privilege-nodes-096">Packaging →</a>
         </div>
         <div class="card">
-          <span class="card-tag">Security · Core</span>
-          <h3>Session Revocation &amp; Split Assets</h3>
-          <p>Password changes immediately invalidate old sessions via <code>session_epoch</code>, admin actions are tightly gated, and the console frontend is cleanly split into dedicated CSS/JS assets.</p>
-          <a class="card-link" href="docs/accounts.html">Accounts &amp; RBAC →</a>
+          <span class="card-tag">Security</span>
+          <h3>A password change signs everyone out</h3>
+          <p>Changing a password ends that account's other sessions at once, and more actions now need the admin role.</p>
+          <a class="card-link" href="docs/accounts.html">Accounts →</a>
         </div>
       </div>
     </div>
@@ -730,58 +761,58 @@ def render_landing(version: str) -> str:
   <section class="section" id="pillars">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">End-to-End Cluster Ops</div>
-        <h2>Five pillars, one console, zero glue scripts</h2>
-        <p>Built for DGX Spark TP pairs, RTX workstations, Apple Silicon Macs, NAS-backed home labs, and small inference clusters.</p>
+        <div class="section-kicker">What it does</div>
+        <h2>Five jobs, one console</h2>
+        <p>Built for small inference clusters: DGX Spark pairs, RTX workstations, Apple Silicon Macs and home labs with a NAS.</p>
       </div>
       <div class="pillars-grid">
         <div class="pillar-card" id="pillar-deploy" style="--p-color:#3ff0ff">
           <h3>Deploy</h3>
           <ul>
-            <li><strong>Zero-downtime builds:</strong> build &amp; pull the next recipe while the current model keeps serving.</li>
-            <li><strong>GPU lock &amp; rollback:</strong> switch cleanly under lock, health-check, auto-rollback on failure.</li>
-            <li><strong>Answer checks:</strong> hourly greedy fixed-prompt checks catch silent model regressions.</li>
-            <li><strong>Measured discovery:</strong> rank public GitHub recipes by measured speed, not README claims.</li>
+            <li><strong>Build while serving:</strong> the next recipe builds and downloads while the current model keeps answering.</li>
+            <li><strong>Safe switch:</strong> the switch takes the GPU lock, waits for the health check, and goes back to the old model if the new one fails.</li>
+            <li><strong>Answer check:</strong> every hour each model gets four fixed prompts, and a reply that changed is reported.</li>
+            <li><strong>Discovery:</strong> public recipes on GitHub that fit your hardware, ranked by measured speed.</li>
           </ul>
           <a class="card-link" href="docs/recipes.html">Recipes guide →</a>
         </div>
         <div class="pillar-card" id="pillar-cache" style="--p-color:#5b8cff">
           <h3>Cache</h3>
           <ul>
-            <li><strong>One cluster copy:</strong> deduplicated Hugging Face mirror served as <code>HF_ENDPOINT</code>.</li>
-            <li><strong>Atomic write-through:</strong> verify SHA-256 on cache misses and promote atomically.</li>
-            <li><strong>Nightly harvest:</strong> absorb any local node downloads into the shared NAS store.</li>
-            <li><strong>Offline resilience:</strong> keep serving weights even when Hugging Face Hub is down.</li>
+            <li><strong>One copy per model:</strong> a Hugging Face mirror on your storage, used by setting <code>HF_ENDPOINT</code>.</li>
+            <li><strong>Fills itself:</strong> a model the mirror lacks is saved as it downloads and checked against its SHA-256.</li>
+            <li><strong>Nightly harvest:</strong> models that machines downloaded on their own are copied into the mirror.</li>
+            <li><strong>Works offline:</strong> models keep loading when the Hugging Face Hub is down.</li>
           </ul>
           <a class="card-link" href="docs/hf-mirror.html">HF mirror guide →</a>
         </div>
         <div class="pillar-card" id="pillar-protect" style="--p-color:#8f6bff">
           <h3>Protect</h3>
           <ul>
-            <li><strong>Spindle-safe restic:</strong> one writer per spindle, schedule windows, and link-speed floor.</li>
-            <li><strong>App-consistent dumps:</strong> Postgres, MySQL/MariaDB, Redis/Valkey, SQLite, and Docker volumes.</li>
-            <li><strong>3-2-1 offsite copy:</strong> S3, Backblaze B2, REST, SFTP, and USB targets with root-only credentials.</li>
-            <li><strong>Proven restores:</strong> monthly automated restore rehearsals + dual-arch UEFI recovery stick.</li>
+            <li><strong>Scheduled restic backups:</strong> one backup at a time per disk, inside a time window, and never over a link that is too slow.</li>
+            <li><strong>Databases included:</strong> Postgres, MySQL/MariaDB, Redis/Valkey and SQLite are dumped first; Docker volumes are backed up.</li>
+            <li><strong>A second copy:</strong> S3, Backblaze B2, REST, SFTP or a USB disk, with credentials only root can read.</li>
+            <li><strong>Tested restores:</strong> each machine rehearses a restore every month, and one recovery stick boots x86 and ARM.</li>
           </ul>
           <a class="card-link" href="docs/backups.html">Backups guide →</a>
         </div>
         <div class="pillar-card" id="pillar-watch" style="--p-color:#c25cff">
           <h3>Watch</h3>
           <ul>
-            <li><strong>Live GPU &amp; LLM HUD:</strong> tok/s, prefill, KV cache, watts, temps, RoCE RDMA, and NFS probes.</li>
-            <li><strong>15 instrument themes:</strong> Phosphor LED meters, CRT effects, Kiosk wall display, and light themes.</li>
-            <li><strong>Ask Noctyx:</strong> read-only LLM drawer with secret redaction, morning brief, and alert triage.</li>
-            <li><strong>Apple Silicon Macs:</strong> monitor MLX/mtplx tok/s, power, thermals, and Time Machine freshness.</li>
+            <li><strong>Live console:</strong> the model on each machine, tokens per second, GPU power and temperature, memory, network and storage.</li>
+            <li><strong>A wall display:</strong> the kiosk shows the whole fleet on one screen, in any of 15 themes.</li>
+            <li><strong>An LLM that explains:</strong> it triages alerts, writes a morning brief and answers questions. It only reads.</li>
+            <li><strong>Macs too:</strong> model servers, power, temperature and Time Machine status on Apple Silicon.</li>
           </ul>
           <a class="card-link" href="docs/console.html">Console guide →</a>
         </div>
         <div class="pillar-card" id="pillar-heal" style="--p-color:#ff3fd2">
           <h3>Heal</h3>
           <ul>
-            <li><strong>Transactional upgrades:</strong> snapshot first, canary one node, verify scrape, auto-rollback on error.</li>
-            <li><strong>5-minute repair loop:</strong> restores drifted config, restarts failed units, clears safe disk bloat.</li>
-            <li><strong>Bounded safety:</strong> per-hour repair budget, failure freeze, shadow mode, and full audit log.</li>
-            <li><strong>Instant undo:</strong> <code>noctyx revert</code>, config history diffs, and <code>noctyx self-rollback</code>.</li>
+            <li><strong>Upgrades that check themselves:</strong> one machine first, then the rest, and an automatic rollback when a check fails.</li>
+            <li><strong>A repair loop every 5 minutes:</strong> it restarts failed services, puts back changed config and frees disk space that is safe to free.</li>
+            <li><strong>Limits:</strong> a cap on repairs per hour, a stop after repeated failures, a report-only mode, and a log of every action.</li>
+            <li><strong>Undo:</strong> <code>noctyx revert</code> undoes a change, the site config keeps its history, and <code>noctyx self-rollback</code> takes Noctyx itself back.</li>
           </ul>
           <a class="card-link" href="docs/self-repair.html">Self-repair guide →</a>
         </div>
@@ -793,25 +824,25 @@ def render_landing(version: str) -> str:
   <section class="section" id="architecture">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">System Topology</div>
-        <h2>Clean architecture with zero runtime bloat</h2>
-        <p>No Postgres, no Redis, no Kubernetes, no Docker-in-Docker required. Just standard library Python on the head node and lightweight bash + restic on Linux nodes.</p>
+        <div class="section-kicker">Architecture</div>
+        <h2>How it fits together</h2>
+        <p>Noctyx needs no database, no Kubernetes and no containers of its own. The head node runs plain Python; each Linux node runs a small bash agent and restic.</p>
       </div>
       <div class="arch-frame">
-        <img src="assets/noctyx-architecture.svg" alt="Noctyx 0.9.6 Architecture Diagram — Head node, GPU slots & managed nodes, 3-2-1 storage and external alerting">
+        <img src="assets/noctyx-architecture.svg" alt="Noctyx architecture: the head node, GPU slots and managed nodes, backup storage and alerting">
       </div>
       <div class="arch-notes">
         <div class="card">
-          <h3>Head Node (Linux or macOS)</h3>
-          <p>Runs the HTTPS Console (<code>:20996</code>), Orchestrator &amp; Self-Repair loop, HF Mirror (<code>:20995</code>), and pinned Prometheus + Alertmanager under <code>systemd</code> or <code>launchd</code>.</p>
+          <h3>Head node (Linux or macOS)</h3>
+          <p>Runs the console (<code>:20996</code>), the scheduler and repair loop, the model mirror (<code>:20995</code>), Prometheus and Alertmanager. Services run under <code>systemd</code> or <code>launchd</code>.</p>
         </div>
         <div class="card">
-          <h3>GPU Fleet &amp; Managed Nodes</h3>
-          <p>DGX Spark TP pairs, RTX hosts, and Linux servers run the tiny <code>.deb</code> / SSH agent and collectors. Apple Silicon Macs are monitored non-invasively alongside Time Machine.</p>
+          <h3>GPU machines and other nodes</h3>
+          <p>Linux machines run the node agent and the metric collectors, installed over SSH or from the <code>.deb</code>. Macs are monitored only; Time Machine backs them up.</p>
         </div>
         <div class="card">
-          <h3>3-2-1 Protect &amp; Outreach</h3>
-          <p>Primary TLS <code>rest-server</code> with <code>--append-only</code> protection, incremental secondary copies to S3/B2/REST/SFTP/USB, dual-arch recovery stick, and phone/chat alerts.</p>
+          <h3>Backups and alerts</h3>
+          <p>Backups go to a restic <code>rest-server</code> over TLS that nodes can add to but not delete from. A second copy can go off site. Alerts reach your phone or chat.</p>
         </div>
       </div>
     </div>
@@ -821,17 +852,17 @@ def render_landing(version: str) -> str:
   <section class="section" id="screenshots">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">Visual Tour</div>
-        <h2>Every screen, every theme — captured from live demo data</h2>
-        <p>Filter by area or click any screenshot to inspect full-resolution in the keyboard-navigable lightbox (<code>←</code> <code>→</code> <code>Esc</code>).</p>
+        <div class="section-kicker">Screenshots</div>
+        <h2>Every screen, from the demo</h2>
+        <p>These come from <code>noctyx demo</code>, which runs on sample data. Click a screenshot to enlarge it; <code>←</code> and <code>→</code> move between them.</p>
       </div>
 
       <div class="filter-bar" role="tablist" aria-label="Filter screenshots">
         <button class="filter-btn active" type="button" data-filter="all">All ({len(SCREENSHOTS)})</button>
-        <button class="filter-btn" type="button" data-filter="themes">Phosphor &amp; Themes</button>
-        <button class="filter-btn" type="button" data-filter="monitoring">Monitoring &amp; Kiosk</button>
-        <button class="filter-btn" type="button" data-filter="deploy">Deploy &amp; AI</button>
-        <button class="filter-btn" type="button" data-filter="config">Config &amp; Auth</button>
+        <button class="filter-btn" type="button" data-filter="themes">Themes</button>
+        <button class="filter-btn" type="button" data-filter="monitoring">Monitoring</button>
+        <button class="filter-btn" type="button" data-filter="deploy">Deploy and assistant</button>
+        <button class="filter-btn" type="button" data-filter="config">Configuration</button>
       </div>
 
       <div class="gallery-grid">
@@ -844,17 +875,17 @@ def render_landing(version: str) -> str:
   <section class="section" id="quickstart">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">Run It In Minutes</div>
-        <h2>Try the interactive demo or deploy to your cluster</h2>
-        <p>Zero third-party Python packages to install. Test every panel on realistic anonymized cluster fixtures right on your laptop, or install on a Linux/macOS head node.</p>
+        <div class="section-kicker">Quickstart</div>
+        <h2>Try the demo, or install it</h2>
+        <p>The demo runs the whole console on sample data on your laptop, and changes nothing. To run a cluster, install Noctyx on a Linux or macOS head node.</p>
       </div>
 
       <div class="terminal-box">
         <div class="terminal-tabs" role="tablist">
-          <button class="term-tab active" type="button" data-term="demo">1. Try Demo (No Cluster)</button>
-          <button class="term-tab" type="button" data-term="head">2. Install Head Node</button>
-          <button class="term-tab" type="button" data-term="agent">3. .deb Agent &amp; Sudoers</button>
-          <button class="term-tab" type="button" data-term="ops">4. 3-2-1 Copy &amp; Alerts</button>
+          <button class="term-tab active" type="button" data-term="demo">1. Try the demo</button>
+          <button class="term-tab" type="button" data-term="head">2. Install the head node</button>
+          <button class="term-tab" type="button" data-term="agent">3. Node package and sudo rules</button>
+          <button class="term-tab" type="button" data-term="ops">4. Second copy and alerts</button>
         </div>
 
         <div class="term-panel active" data-term="demo">
@@ -862,7 +893,7 @@ def render_landing(version: str) -> str:
           <pre><code>git clone {REPO_URL}.git
 cd noctyx
 PYTHONPATH=src python3 -m noctyx.cli demo
-# Open http://127.0.0.1:20993 — explore all views, 15 themes, kiosk &amp; Ask Noctyx</code></pre>
+# then open http://127.0.0.1:20993</code></pre>
         </div>
 
         <div class="term-panel" data-term="head">
@@ -871,34 +902,32 @@ PYTHONPATH=src python3 -m noctyx.cli demo
 sudo python3 -m venv /opt/noctyx
 sudo /opt/noctyx/bin/pip install /opt/noctyx-src &amp;&amp; sudo ln -sf /opt/noctyx/bin/noctyx /usr/local/bin/noctyx
 
-sudo noctyx init                # or: sudo noctyx init --web
-sudo noctyx setup all           # tools, TLS, restic repos, services, Prometheus &amp; Alertmanager
-sudo noctyx setup verify        # full end-to-end backup + restore round-trip check
-sudo noctyx install-agent       # deploy restic + agent + collectors to Linux nodes</code></pre>
+sudo noctyx init                # asks about this site (or in a browser: sudo noctyx init --web)
+sudo noctyx setup all           # tools, TLS, repositories, services, metrics
+sudo noctyx setup verify        # every check, plus a backup and a restore
+sudo noctyx install-agent       # restic and the agent on each Linux node</code></pre>
         </div>
 
         <div class="term-panel" data-term="agent">
-          <div class="code-head"><span>bash · Pure-stdlib Debian package &amp; least-privilege sudoers</span><button class="copy-btn" type="button">Copy</button></div>
-          <pre><code># Build a zero-dependency .deb package on any Linux or macOS machine
-noctyx build-deb --out dist/
-sudo dpkg -i dist/noctyx-agent_{html.escape(version)}_all.deb
+          <div class="code-head"><span>bash · the node agent as a .deb, and scoped sudo rules</span><button class="copy-btn" type="button">Copy</button></div>
+          <pre><code># Build the node agent package on any Linux or macOS machine, then install it on a node
+noctyx build-deb --out noctyx-agent_{html.escape(version)}_all.deb
+sudo apt install ./noctyx-agent_{html.escape(version)}_all.deb
 
-# Preview and deploy scoped /etc/sudoers.d/noctyx rules (no blanket NOPASSWD: ALL)
-noctyx sudoers
-sudo noctyx sudoers --install</code></pre>
+# Print sudo rules that allow only what the head node needs, and install them on a node
+noctyx sudoers --host gpu-01 | ssh gpu-01 'sudo install -m 0440 /dev/stdin /etc/sudoers.d/noctyx &amp;&amp; sudo visudo -cf /etc/sudoers.d/noctyx'</code></pre>
         </div>
 
         <div class="term-panel" data-term="ops">
-          <div class="code-head"><span>bash · Offsite 3-2-1 targets &amp; phone/chat alert routing</span><button class="copy-btn" type="button">Copy</button></div>
-          <pre><code># Add an offsite Backblaze B2 / S3 / REST / SFTP target and run incremental copy
-sudo noctyx target-set --name offsite --kind b2 --repo b2:cluster-backups:/restic --env-file /etc/noctyx/offsite.env
-sudo noctyx copy --target offsite
-sudo noctyx verify-target --target offsite
+          <div class="code-head"><span>bash · a second backup copy, and alerts on your phone</span><button class="copy-btn" type="button">Copy</button></div>
+          <pre><code># Name a target under "backup_targets" in the site config (see the backups guide), then:
+sudo noctyx copy --target offsite-s3 --dry-run
+sudo noctyx copy --target offsite-s3
 
-# Route Alertmanager alerts to your phone (ntfy, Pushover, Slack, Telegram, SMTP, webhook)
-sudo noctyx alerting-set --json '{{"ntfy": {{"url": "https://ntfy.sh/my-cluster-alerts"}}}}'
-sudo noctyx setup alerting
-sudo noctyx alerting-test</code></pre>
+# Send critical alerts to your phone through ntfy
+sudo noctyx alerting-set --json '{{"repeat_interval":"6h","channels":{{"phone":{{"kind":"ntfy","url":"https://ntfy.sh/my-cluster","min_severity":"critical"}}}}}}'
+sudo noctyx setup alerting      # installs Alertmanager and starts it
+sudo noctyx alerting-test       # sends a test alert</code></pre>
         </div>
       </div>
     </div>
@@ -908,9 +937,9 @@ sudo noctyx alerting-test</code></pre>
   <section class="section" id="docs-hub">
     <div class="container">
       <div class="section-head">
-        <div class="section-kicker">Extensive Documentation</div>
-        <h2>17 complete operational guides &amp; open specs</h2>
-        <p>Every guide is rendered straight from the repository with instant full-text search (press <kbd>/</kbd> or <kbd>⌘K</kbd>), copyable commands, and cross-linked anchors.</p>
+        <div class="section-kicker">Documentation</div>
+        <h2>{len(DOCS)} guides</h2>
+        <p>The guides come straight from the repository. Press <kbd>/</kbd> or <kbd>⌘K</kbd> to search all of them.</p>
       </div>
       <div class="docs-hub-grid">
         {"".join(doc_cards)}
@@ -946,7 +975,7 @@ def build_sidebar(current_slug: str) -> str:
 def render_docs_index(version: str) -> str:
     head = shared_head(
         f"Documentation — Noctyx {version}",
-        "Complete documentation for Noctyx: installation, web console, site config, GPU recipes, HF mirror, 3-2-1 backups, bare-metal restore, self-repair, and troubleshooting.",
+        "The Noctyx guides: install, the console, the site config, recipes, the model mirror, backups and restore, self-repair and troubleshooting.",
         "..",
         version,
         "docs/index.html",
@@ -979,7 +1008,7 @@ def render_docs_index(version: str) -> str:
     <div class="docs-breadcrumb"><a href="../index.html">Home</a> <span>/</span> <span>Documentation</span></div>
     <article class="prose">
       <h1>Noctyx {html.escape(version)} Documentation</h1>
-      <p>Comprehensive reference for installing, operating, backing up, monitoring, and automating AI clusters with Noctyx. Press <kbd>/</kbd> or <kbd>⌘K</kbd> anywhere to search across all {len(DOCS)} guides, CLI commands, and config keys.</p>
+      <p>How to install Noctyx and run a cluster with it. New here? Start with <a href="install.html">Install</a>, then <a href="console.html">the console</a>. Press <kbd>/</kbd> or <kbd>⌘K</kbd> to search all {len(DOCS)} guides.</p>
       {"".join(sections)}
     </article>
   </main>
@@ -1076,9 +1105,9 @@ def render_404(version: str) -> str:
 <body>
 {nav}
 <main class="container" style="padding:110px 24px;text-align:center">
-  <p class="eyebrow"><span class="eyebrow-dot"></span><span>404 · Route Not Found</span></p>
-  <h1 style="font-size:2.6rem;margin:0 0 14px">That page isn't on this cluster.</h1>
-  <p style="color:var(--text-muted);max-width:520px;margin:0 auto 28px">Press <kbd>/</kbd> to search all 17 guides, or jump back to the home page.</p>
+  <p class="eyebrow"><span class="eyebrow-dot"></span><span>404 · page not found</span></p>
+  <h1 style="font-size:2.6rem;margin:0 0 14px">That page does not exist.</h1>
+  <p style="color:var(--text-muted);max-width:520px;margin:0 auto 28px">Press <kbd>/</kbd> to search the guides, or go back to the home page.</p>
   <div class="hero-ctas">
     <a class="btn btn-primary" href="index.html">Back to Home</a>
     <a class="btn btn-secondary" href="docs/index.html">Browse Documentation</a>
@@ -1112,7 +1141,7 @@ def build(out_dir: pathlib.Path) -> None:
             "category": "Landing",
             "summary": "The night-shift operator for your AI cluster: deploy, cache, protect, watch, heal, architecture, and all 16 screenshots.",
             "url": "index.html",
-            "headings": "What's new in 0.9.6 Five pillars Architecture Screenshots Quickstart Demo",
+            "headings": f"What's new in {version} Five jobs Architecture Screenshots Quickstart Demo",
             "text": "DGX Spark RTX Apple Silicon restic 3-2-1 HF mirror write-through Alertmanager ntfy Pushover Slack Telegram deb sudoers",
         }
     ]
