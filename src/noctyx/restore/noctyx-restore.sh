@@ -1,11 +1,12 @@
 #!/bin/bash
 # Noctyx restore engine — run from the bootable restore volume on a bare machine.
 #
-# STATUS: restored a machine end to end for the first time on 2026-12-01: an x86_64 UEFI virtual machine with
-#         Ubuntu 24.04's cloud layout (GPT: /, a BIOS-boot partition, an ESP as partition 15, /boot as partition
-#         16), onto a blank disk. It booted from that disk alone, and its files matched the original's.
-#         NOT yet run: real hardware, aarch64 (the GB10 nodes), a BIOS-mode machine, more than one disk.
-#         LVM is refused. Try it on a machine you can afford to lose before you rely on it there.
+# STATUS: restored machines end to end in drills on 2026-12-01, all virtual, all Ubuntu 24.04's cloud layout (GPT:
+#         /, an ESP as partition 15, /boot as partition 16), onto blank disks, each booting from those disks alone
+#         with its files matching the original's: x86_64 UEFI; x86_64 BIOS with a second disk (a data filesystem
+#         and swap: rebuilt, kept and skipped); aarch64 UEFI (emulated).
+#         NOT yet run on a physical machine. LVM is refused. Try it on a machine you can afford to lose before you
+#         rely on it there.
 #
 # Flow:
 #   discover server → trust CA → get inventory → pick host → get key → pick
@@ -17,6 +18,10 @@
 # Usage:
 #   noctyx-restore.sh --host node1 [--snapshot latest|ID] [--disk /dev/nvme0n1]
 #                 [--key-file PATH] [--dry-run] [--yes] [--reboot]
+#                 [--data-disk NAME=/dev/sdb]... [--skip-data]
+#   --disk is where the disk that held / is rebuilt. A machine that also used filesystems on other disks needs a
+#   word about each: --data-disk rebuilds one (wiping the device named), --skip-data restores without those not
+#   found on this machine. A disk whose filesystems are still here is left alone without being asked.
 set -uo pipefail
 
 SERVER="${NX_SERVER:-}"            # empty → discovery
@@ -24,6 +29,7 @@ DIR_URL="${NX_DIR_URL:-}"
 MNT=/mnt/restore
 WORK=/tmp/nx-restore
 DISK="" HOST="" SNAP="latest" KEY_FILE="${NX_KEY_FILE:-}" DRY="" ASSUME=no REBOOT=no LIST=""
+DATA_DISKS=() SKIP_DATA=no
 
 # --list hosts|snapshots: machine-readable answers for the recovery menu
 # (noctyx-menu.sh). Data on stdout, everything human on stderr, nothing written.
@@ -46,6 +52,7 @@ while [[ $# -gt 0 ]]; do case $1 in
   --key-file) KEY_FILE=$2; shift 2;; --server) SERVER=$2; shift 2;;
   --dry-run) DRY=1; shift;; --yes) ASSUME=yes; shift;; --reboot) REBOOT=yes; shift;;
   --list) LIST=$2; shift 2;;
+  --data-disk) DATA_DISKS+=("$2"); shift 2;; --skip-data) SKIP_DATA=yes; shift;;
   *) die "unknown argument: $1";; esac; done
 
 # restic is NOT in the Ubuntu live image: the stick carries the pinned binary per
@@ -207,29 +214,13 @@ fi
 DESC=$(python3 -c 'import json;s=json.load(open("'"$WORK"'/snaps.json"));m=[x for x in s if x["short_id"].startswith("'"$SNAP"'")];print(m[-1]["time"][:19] if m else "?")')
 log "snapshot $SNAP  taken $DESC"
 
-# ── 6. confirm the destructive part ───────────────────────────────────
-echo
-echo "  ═══════════════════════════════════════════════════════════"
-echo "  About to DESTROY and rebuild:  $DISK"
-echo "  Host being restored:           $HOST"
-echo "  Snapshot:                      $SNAP ($DESC)"
-echo "  Partitioning:                  replay of the captured sfdisk dump"
-[[ -n $DRY ]] && echo "  MODE: DRY RUN — nothing will be written"
-echo "  ═══════════════════════════════════════════════════════════"
-lsblk "$DISK" 2>/dev/null | sed 's/^/    /'
-if [[ $ASSUME != yes && -z $DRY ]]; then
-  printf "\n  Type the device name to continue (e.g. %s): " "$DISK"
-  read -r ack; [[ $ack == "$DISK" ]] || die "confirmation mismatch, nothing was written"
-fi
-
-# ── 7. rebuild the disk ───────────────────────────────────────────────
-# The partition table comes from the snapshot's captured fsmeta, not from a
+# ── 6. what was on the machine ───────────────────────────────────────
+# The partition tables and filesystems come from the snapshot's captured fsmeta, not from a
 # template. A machine restored to a subtly different layout than it was backed
 # up with is the difference between "it came back" and "it came back wrong".
 log "extracting captured filesystem metadata…"
 SNAP_FULL=$(python3 -c 'import json;s=json.load(open("'"$WORK"'/snaps.json"));m=[x for x in s if x["short_id"].startswith("'"$SNAP"'")];print(m[-1]["id"])')
-"${RESTIC[@]}" dump "$SNAP_FULL" >/dev/null 2>&1 || true
-run mkdir -p "$WORK/meta"
+mkdir -p "$WORK/meta"
 "${RESTIC[@]}" restore "$SNAP_FULL" --target "$WORK/meta" \
   --include '@NODE_LIB@/fsmeta' 2>/dev/null || true
 # The agent backs up the TIMESTAMPED capture dir; the `current` symlink is not a
@@ -241,14 +232,14 @@ META=""
 for d in $(find "$WORK/meta" -path '*fsmeta/*' -type d 2>/dev/null | sort -r); do
   compgen -G "$d/partitions/*.sfdisk" > /dev/null && META=$d && break
 done
-[[ -n $META || -n $DRY ]] || die "no captured fsmeta with a partition dump in this snapshot — cannot rebuild the partition table faithfully"
+[[ -n $META ]] || die "no captured fsmeta with a partition dump in this snapshot — cannot rebuild the partition table faithfully"
 
-# The disk to rebuild is the one that held / when the snapshot was taken; its partition table is replayed, and
-# every filesystem on it is made again with the UUID and label it had, so fstab, grub.cfg and the initramfs in
-# the snapshot still name the right devices. The plan comes from the capture (lsblk.txt, blkid.txt), because a
-# blank disk has no filesystems to look at. One line per filesystem: partition-number fstype uuid label mountpoint.
+# The plan comes from the capture (lsblk.txt, blkid.txt), because a blank disk has no filesystems to look at.
+# One line per filesystem that was mounted or was swap: disk partition-number fstype uuid label mountpoint.
+# The disk that held / is the one --disk rebuilds; its lines come first. Every filesystem is made again with the
+# UUID and label it had, so fstab, grub.cfg and the initramfs in the snapshot still name the right devices.
 PLAN="$WORK/fs.plan"; : > "$PLAN"; SRCDISK=""
-if [[ -n $META && -r $META/lsblk.txt ]]; then
+if [[ -r $META/lsblk.txt ]]; then
   SRCDISK=$(python3 - "$META" "$PLAN" <<'PY'
 import re, sys, pathlib
 meta, plan = pathlib.Path(sys.argv[1]), sys.argv[2]
@@ -262,58 +253,150 @@ if (meta / "blkid.txt").exists():
             labels[dev.strip()] = m.group(1)
 root = next((r for r in rows if r.get("MOUNTPOINT") == "/"), None)
 disks = sorted((r["NAME"] for r in rows if r.get("TYPE") == "disk"), key=len, reverse=True)
-disk = next((d for d in disks if root and root["NAME"].startswith(d) and root["NAME"] != d), None)
-if not disk:
+def disk_of(name):
+    return next((d for d in disks if name.startswith(d) and name != d), None)
+rootdisk = disk_of(root["NAME"]) if root else None
+if not rootdisk:
     sys.exit(0)
 out = []
 for r in rows:
-    n = r["NAME"]
-    if r.get("TYPE") != "part" or not n.startswith(disk) or not r.get("FSTYPE"):
+    n, mp, fs = r["NAME"], r.get("MOUNTPOINT") or "", r.get("FSTYPE") or ""
+    d = disk_of(n)
+    if r.get("TYPE") != "part" or not d or not fs:
         continue
+    if d != rootdisk and not (mp.startswith("/") or fs == "swap"):
+        continue                      # another disk's filesystem that this system did not use
     num = re.search(r"(\d+)$", n).group(1)
     path = r.get("PATH") or "/dev/" + n
-    out.append((len(r.get("MOUNTPOINT") or "~" * 99), " ".join(
-        [num, r["FSTYPE"], r.get("UUID") or "-", (labels.get(path) or "-").replace(" ", "\\x20"), r.get("MOUNTPOINT") or "-"])))
-open(plan, "w").write("".join(l + "\n" for _, l in sorted(out)))
-print(disk)
+    out.append((d != rootdisk, len(mp) if mp.startswith("/") else 9999, " ".join(
+        [d, num, fs, r.get("UUID") or "-", (labels.get(path) or "-").replace(" ", "\\x20"),
+         mp if mp.startswith("/") else "-"])))
+open(plan, "w").write("".join(l + "\n" for *_, l in sorted(out)))
+print(rootdisk)
 PY
 )
 fi
-part() { if [[ $DISK =~ [0-9]$ ]]; then echo "${DISK}p$1"; else echo "$DISK$1"; fi; }
+partof() { if [[ $1 =~ [0-9]$ ]]; then echo "${1}p$2"; else echo "$1$2"; fi; }
+part() { partof "$DISK" "$1"; }
 
-if [[ -n $META ]]; then
-  SD=""
-  [[ -n $SRCDISK && -r $META/partitions/$SRCDISK.sfdisk ]] && SD="$META/partitions/$SRCDISK.sfdisk"
-  [[ -n $SD ]] || SD=$(ls "$META"/partitions/*.sfdisk 2>/dev/null | head -1)
-  [[ -n $SD ]] || die "no .sfdisk capture found under $META/partitions"
-  log "replaying partition table from $(basename "$SD") onto $DISK"
-  # a second attempt after a failed one: let go of whatever the first left mounted from this disk
-  if [[ -z $DRY ]]; then
-    umount -R "$MNT" 2>/dev/null
-    for m in $(lsblk -nrpo MOUNTPOINT "$DISK" | grep . | sort -r); do umount -R "$m" 2>/dev/null || umount -l "$m"; done
-    swapoff -a 2>/dev/null
+# Filesystems on OTHER disks than the one that held / (a data disk, a second swap). Each such disk is one of:
+#   rebuilt   --data-disk NAME=/dev/X was given: its table and filesystems are made again, like the root disk's
+#   kept      its filesystems are on this machine already (found by UUID): left alone, their files not restored
+#   skipped   --skip-data: not here and not rebuilt; its files are not restored and its fstab lines get `nofail`
+# Anything else stops here, before a single byte is written: a machine whose fstab waits for a missing disk does
+# not boot, and the files of a missing disk would otherwise fill up /.
+declare -A DMAP=() DSTATE=()
+for m in "${DATA_DISKS[@]}"; do
+  [[ $m == *=/dev/* ]] || die "--data-disk wants NAME=/dev/DEVICE (the disk's name when it was backed up, and where to rebuild it), got '$m'"
+  DMAP[${m%%=*}]=${m#*=}
+done
+OTHER=$(awk -v r="$SRCDISK" '$1!=r{print $1}' "$PLAN" | sort -u)
+for d in "${!DMAP[@]}"; do
+  grep -qx "$d" <<<"$OTHER" || die "--data-disk $d=…: the backup has no disk '$d' with filesystems in use (it has: ${OTHER//$'\n'/ })"
+done
+MISSING=""
+for d in $OTHER; do
+  if [[ -n ${DMAP[$d]:-} ]]; then
+    dev=${DMAP[$d]}
+    [[ -n $DRY || -b $dev ]] || die "--data-disk $d=$dev: $dev is not a block device on this machine"
+    [[ $dev != "$DISK" ]] || die "--data-disk $d=$dev is the disk --disk rebuilds"
+    [[ -r $META/partitions/$d.sfdisk ]] || die "the backup has no partition table for $d, so it cannot be rebuilt"
+    DSTATE[$d]=rebuilt; continue
   fi
-  run wipefs -a -q "$DISK"
-  # The dump names the old disk and its size. Keep each partition's NUMBER (fstab, grub and the plan above count
-  # on it: a cloud image's ESP is partition 15) and name it on this disk instead.
-  if [[ -n $DRY ]]; then echo "DRY: sfdisk -f -Wnever $DISK < $SD"
-  else grep -vE '^(device|first-lba|last-lba):' "$SD" | sed -E "s|^/dev/[^ :]*[^0-9 :]([0-9]+) *:|$(part '')\\1 :|" \
-         | sfdisk -f -Wnever -wnever "$DISK" >/dev/null \
-         || die "could not write the captured partition table onto $DISK (is it smaller than the original?)"
-  fi
-  run partprobe "$DISK" ; run udevadm settle
+  here=yes
+  while read -r _ _ _ uuid _ _; do
+    [[ $uuid != - ]] && blkid -U "$uuid" >/dev/null 2>&1 || here=no
+  done < <(awk -v d="$d" '$1==d' "$PLAN")
+  if [[ $here == yes ]]; then DSTATE[$d]=kept
+  elif [[ $SKIP_DATA == yes ]]; then DSTATE[$d]=skipped
+  else MISSING+=" $d"; fi
+done
+if [[ -n $MISSING ]]; then
+  echo
+  echo "  This machine also used filesystems on other disks, and they are not here:"
+  for d in $MISSING; do awk -v d="$d" '$1==d{printf "    %s partition %s  %s  %s\n", $1, $2, $3, ($6=="-"?"(swap)":$6)}' "$PLAN"; done
+  echo "  Choose for each disk:"
+  echo "    --data-disk NAME=/dev/DEVICE   make its partitions and filesystems again on that device (it is wiped)."
+  echo "                                   Files this snapshot holds for it are restored; data kept in another"
+  echo "                                   backup profile comes back afterwards with \`noctyx restore\`."
+  echo "    --skip-data                    restore without them: their files are not restored, and their fstab"
+  echo "                                   lines get \`nofail\` so the machine boots."
+  die "nothing was written. Disks to decide on:$MISSING"
 fi
 
+# ── 6b. confirm the destructive part ──────────────────────────────────
+echo
+echo "  ═══════════════════════════════════════════════════════════"
+echo "  About to DESTROY and rebuild:  $DISK"
+for d in "${!DSTATE[@]}"; do
+  case ${DSTATE[$d]} in
+    rebuilt) echo "  and DESTROY and rebuild:       ${DMAP[$d]}   (was $d)";;
+    kept)    echo "  left alone:                    $d's filesystems, found on this machine";;
+    skipped) echo "  skipped:                       $d (not restored; nofail in fstab)";;
+  esac
+done
+echo "  Host being restored:           $HOST"
+echo "  Snapshot:                      $SNAP ($DESC)"
+echo "  Partitioning:                  replay of the captured sfdisk dump"
+[[ -n $DRY ]] && echo "  MODE: DRY RUN — nothing will be written"
+echo "  ═══════════════════════════════════════════════════════════"
+lsblk "$DISK" 2>/dev/null | sed 's/^/    /'
+for d in "${!DSTATE[@]}"; do [[ ${DSTATE[$d]} == rebuilt ]] && lsblk "${DMAP[$d]}" 2>/dev/null | sed 's/^/    /'; done
+if [[ $ASSUME != yes && -z $DRY ]]; then
+  printf "\n  Type the device name to continue (e.g. %s): " "$DISK"
+  read -r ack; [[ $ack == "$DISK" ]] || die "confirmation mismatch, nothing was written"
+fi
+
+# ── 7. rebuild the disks ──────────────────────────────────────────────
+# replay_table SRCNAME DEVICE: the captured table of SRCNAME onto DEVICE.
+replay_table() {
+  local sd=$1 dev=$2 m
+  log "replaying partition table from $(basename "$sd") onto $dev"
+  # a second attempt after a failed one: let go of whatever the first left mounted from this disk
+  if [[ -z $DRY ]]; then
+    for m in $(lsblk -nrpo MOUNTPOINT "$dev" | grep . | sort -r); do umount -R "$m" 2>/dev/null || umount -l "$m"; done
+  fi
+  run wipefs -a -q "$dev"
+  # The dump names the old disk and its size. Keep each partition's NUMBER (fstab, grub and the plan above count
+  # on it: a cloud image's ESP is partition 15) and name it on this disk instead.
+  if [[ -n $DRY ]]; then echo "DRY: sfdisk -f -Wnever $dev < $sd"
+  else grep -vE '^(device|first-lba|last-lba):' "$sd" | sed -E "s|^/dev/[^ :]*[^0-9 :]([0-9]+) *:|$(partof "$dev" '')\\1 :|" \
+         | sfdisk -f -Wnever -wnever "$dev" >/dev/null \
+         || die "could not write the captured partition table onto $dev (is it smaller than the original?)"
+  fi
+  run partprobe "$dev" ; run udevadm settle
+}
+SD=""
+[[ -n $SRCDISK && -r $META/partitions/$SRCDISK.sfdisk ]] && SD="$META/partitions/$SRCDISK.sfdisk"
+[[ -n $SD ]] || SD=$(ls "$META"/partitions/*.sfdisk 2>/dev/null | head -1)
+[[ -n $SD ]] || die "no .sfdisk capture found under $META/partitions"
+if [[ -z $DRY ]]; then umount -R "$MNT" 2>/dev/null; swapoff -a 2>/dev/null; fi
+replay_table "$SD" "$DISK"
+for d in "${!DSTATE[@]}"; do
+  [[ ${DSTATE[$d]} == rebuilt ]] && replay_table "$META/partitions/$d.sfdisk" "${DMAP[$d]}"
+done
+
 PRESERVED=no
+NOT_RESTORED=()        # mount points whose files stay out of the restore (a kept or skipped disk)
+NOFAIL_MP=() NOFAIL_UUID=()
 if [[ -s $PLAN ]]; then
   PRESERVED=yes
-  log "filesystems, as they were on $SRCDISK:"
+  log "filesystems, as they were (disk partition type uuid label mountpoint):"
   sed 's/^/    /' "$PLAN"
   grep -q ' /$' "$PLAN" || die "the capture has no / on $SRCDISK"
   umask 022          # the mount points made below are ordinary directories (the key files above wanted 077)
   run mkdir -p "$MNT"
-  while read -r num fs uuid label mp; do
-    dev=$(part "$num"); label=${label//\\x20/ }
+  while read -r src num fs uuid label mp; do
+    if [[ $src == "$SRCDISK" ]]; then dev=$(part "$num")
+    elif [[ ${DSTATE[$src]} == rebuilt ]]; then dev=$(partof "${DMAP[$src]}" "$num")
+    else
+      [[ $mp == /* ]] && NOT_RESTORED+=("$mp")
+      if [[ ${DSTATE[$src]} == skipped ]]; then
+        [[ $mp == /* ]] && NOFAIL_MP+=("$mp"); [[ $uuid != - ]] && NOFAIL_UUID+=("$uuid")
+      fi
+      continue
+    fi
+    label=${label//\\x20/ }
     [[ -n $DRY || -b $dev ]] || die "$dev is missing after partitioning"
     args=()
     case $fs in
@@ -323,15 +406,15 @@ if [[ -s $PLAN ]]; then
             run mkfs.vfat -F 32 "${args[@]}" "$dev" >/dev/null ;;
       swap) [[ $uuid != - ]] && args+=(-U "$uuid"); [[ $label != - ]] && args+=(-L "$label")
             run mkswap -q "${args[@]}" "$dev" ;;
-      *) die "the $fs filesystem on partition $num ($mp) is not one this engine makes (ext2/3/4, vfat, swap)" ;;
+      *) die "the $fs filesystem on $src partition $num ($mp) is not one this engine makes (ext2/3/4, vfat, swap)" ;;
     esac || die "could not make the $fs filesystem on $dev"
     if [[ $mp == /* ]]; then
       run mkdir -p "$MNT$mp"
       run mount "$dev" "$MNT$mp" || die "could not mount $dev at $MNT$mp"
     fi
-  done < "$PLAN"
-  ESPP=$(awk '$5=="/boot/efi"{print $1}' "$PLAN"); [[ -n $ESPP ]] && ESPP=$(part "$ESPP")
-  ROOTP=$(part "$(awk '$5=="/"{print $1}' "$PLAN")")
+  done < <(awk '{print ($6=="-" ? 9999 : length($6)), $0}' "$PLAN" | sort -s -n -k1,1 | cut -d" " -f2-)   # parents first
+  ESPP=$(awk -v r="$SRCDISK" '$1==r && $6=="/boot/efi"{print $2}' "$PLAN"); [[ -n $ESPP ]] && ESPP=$(part "$ESPP")
+  ROOTP=$(part "$(awk -v r="$SRCDISK" '$1==r && $6=="/"{print $2}' "$PLAN")")
   log "root=$ROOTP esp=${ESPP:-none}"
 else
 # An older capture without lsblk.txt: look at the fresh table instead (root = the first ext4, ESP = the first vfat).
@@ -355,7 +438,8 @@ fi
 
 # ── 8. restore the data ───────────────────────────────────────────────
 log "restoring snapshot into $MNT (this is the long part)…"
-run "${RESTIC[@]}" restore "$SNAP_FULL" --target "$MNT" --delete 2>&1 | tail -5
+EXC=(); for m in "${NOT_RESTORED[@]}"; do EXC+=(--exclude "$m"); log "not restoring $m (its disk is ${DSTATE[$(awk -v m="$m" '$6==m{print $1}' "$PLAN")]})"; done
+run "${RESTIC[@]}" restore "$SNAP_FULL" --target "$MNT" --delete "${EXC[@]}" 2>&1 | tail -5
 [[ -n $DRY ]] || {
   # --delete above is scoped to $MNT only, and $MNT is a filesystem we just made.
   # Anything already there would have been destroyed by the mkfs before it.
@@ -374,11 +458,28 @@ if [[ -z $DRY ]]; then
     [[ -e $MNT/$d ]] || install -d -m 0755 "$MNT/$d"
   done
   [[ -e $MNT/var/run || -L $MNT/var/run ]] || ln -s /run "$MNT/var/run"
+  for m in "${NOT_RESTORED[@]}"; do [[ -e $MNT$m ]] || install -d -m 0755 "$MNT$m"; done
 fi
 
 # ── 9. fstab: rewrite UUIDs, because we just re-made every filesystem ──
-if [[ $PRESERVED == yes ]]; then
+if [[ $PRESERVED == yes && ${#NOFAIL_MP[@]} -eq 0 && ${#NOFAIL_UUID[@]} -eq 0 ]]; then
   log "fstab left as it was: every filesystem has its old UUID and label"
+elif [[ $PRESERVED == yes ]]; then
+  log "fstab: nofail for the filesystems of the skipped disk(s), so the machine boots without them"
+  [[ -n $DRY ]] || python3 - "$MNT/etc/fstab" "${NOFAIL_MP[*]}" "${NOFAIL_UUID[*]}" <<'PY'
+import sys
+path, mps, uuids = sys.argv[1], sys.argv[2].split(), sys.argv[3].split()
+out = []
+for l in open(path).read().splitlines():
+    f = l.split()
+    if len(f) >= 4 and not f[0].startswith("#") and (f[1] in mps or any(u in f[0] for u in uuids)):
+        if "nofail" not in f[3].split(","):
+            f[3] += ",nofail,x-systemd.device-timeout=10s"
+            l = "\t".join(f)
+            print("   ", l)
+    out.append(l)
+open(path, "w").write("\n".join(out) + "\n")
+PY
 else
 log "rewriting fstab with the new UUIDs…"
 NEWROOT=$(blkid -s UUID -o value "$ROOTP"); NEWESP=$(blkid -s UUID -o value "$ESPP")

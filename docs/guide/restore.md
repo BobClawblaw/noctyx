@@ -122,11 +122,21 @@ The engine reads the inventory from the head node's directory service, picks the
 the disk from the partition table that the agent captured in that snapshot's fsmeta. The fsmeta is the boot
 and disk metadata that the agent saves with every backup.
 
-> **Status:** the engine restored a machine end to end for the first time on 2026-12-01, in a drill: an x86_64
-> UEFI virtual machine with Ubuntu 24.04's stock layout (a separate `/boot`, the ESP as partition 15), rebuilt onto
-> a blank disk. It booted from that disk alone and its files matched the original's. It has **not** yet been run
-> on real hardware, on aarch64, on a BIOS-mode machine, or on a machine with more than one disk, so try it on
-> hardware you can afford to lose first. It **refuses LVM** (`restore_template: gpt-esp-boot-lvm` or `lvm: true`).
+> **Status: what the engine has been run on.** All of it is drills in virtual machines, on 2026-12-01, with
+> Ubuntu 24.04's stock layout (a separate `/boot`, the ESP as partition 15). Each machine was restored onto blank
+> disks from the stock Ubuntu live image, booted from those disks alone, and had its files compared with the
+> original's (all identical except the regenerated `grub.cfg` and initramfs):
+>
+> | Machine | Result |
+> |---|---|
+> | x86_64, UEFI, one disk | restored and booted (three runs) |
+> | x86_64, BIOS, two disks (a data filesystem and swap on the second) | restored and booted in each of the three cases below: second disk rebuilt, kept, skipped |
+> | aarch64, UEFI, one disk (emulated) | restored and booted through the boot entry the engine wrote |
+>
+> It has **not** been run on a physical machine. What a virtual machine does not show is real firmware (boot
+> entries, boot order) and real disk naming, so run it on hardware you can afford to lose before you rely on it
+> there. The engine does not depend on the firmware remembering a boot entry: it also writes the fallback loader
+> (`EFI/BOOT`). It **refuses LVM** (`restore_template: gpt-esp-boot-lvm` or `lvm: true`).
 > For an LVM layout, see [Rebuild the head node](#rebuild-the-head-node).
 
 What the engine does to the disk:
@@ -139,13 +149,28 @@ What the engine does to the disk:
 4. It reinstalls the bootloader for the way the machine booted the stick (UEFI or BIOS), rebuilds the initramfs and
    writes a boot entry.
 
+**A machine with more than one disk.** `--disk` is where the disk that held `/` is rebuilt. If the machine also
+used filesystems on other disks (a data disk in `fstab`, a second swap), the engine looks for each of them on the
+machine by UUID before it writes anything:
+
+| The other disk | What the engine does |
+|---|---|
+| is still there, filesystems intact | leaves it alone. Its files are not restored over; it mounts as before |
+| is gone or blank, and you pass `--data-disk NAME=/dev/DEVICE` | wipes that device and makes the disk's partitions and filesystems again, with their UUIDs and labels. `NAME` is the disk's name when it was backed up (`sdb`, `nvme1n1`). Files the snapshot holds for it are restored |
+| is gone or blank, and you pass `--skip-data` | restores without it: its files are not restored, and its `fstab` lines get `nofail`, so the machine boots without it |
+| is gone or blank, and you pass neither | stops, lists the filesystems and the two choices. Nothing is written |
+
+A data disk that another backup profile covers comes back empty from `--data-disk`: restore its files afterwards
+with [`noctyx restore`](#restore-a-path).
+
 A snapshot taken by 0.9.9 or earlier has nothing under `/srv`: the baseline exclusion list left it out until
 1.0.0. `noctyx policy-show` shows what a site leaves out now.
 
 ### Before you build: the inventory
 
 The menu and the engine read `GET https://<head>:20999/api/v1/hosts`, which the directory service serves
-from `/etc/noctyx/state/hosts.json`. Regenerate that file after you change hosts:
+from `/etc/noctyx/state/hosts.json`. `noctyx install-agent` rewrites that file each time it runs. Regenerate it
+by hand after any other change to the hosts:
 
 ```bash
 sudo noctyx directory
@@ -282,19 +307,23 @@ sudo bash noctyx-restore.sh --host gpu-01 --disk /dev/nvme0n1 --dry-run
 sudo bash noctyx-restore.sh --server 192.0.2.10 --host gpu-01 --snapshot 1a2b3c4d --disk /dev/nvme0n1 [--reboot]
 ```
 
-Other flags are `--key-file PATH` and `--yes` (skips the typed confirmation). The engine works in this
-order:
+Other flags are `--key-file PATH`, `--yes` (skips the typed confirmation), and `--data-disk NAME=/dev/DEVICE` and
+`--skip-data` for [a machine with more than one disk](#rebuild-a-node-bare-metal-the-recovery-stick). The
+recovery menu passes neither, so on such a machine whose other disk is gone, use the menu's shell and run the
+engine by hand. The engine works in this order:
 
 1. It finds the server by discovery, or uses `--server`. If the discovery reply gives no URLs, it falls
    back to `:20999` for the directory and `:20998` for the repositories.
 2. It fetches the CA and the inventory.
 3. It finds the key and credential on the stick. If they are missing, it prompts for them; they are
    never downloaded.
-4. It restores the snapshot's fsmeta, replays the captured `sfdisk` dump onto the disk, and runs mkfs
-   for the ext4 root and the vfat ESP.
-5. It restores the snapshot, rewrites the fstab UUIDs, and runs `grub-install`, `update-initramfs` and
-   `update-grub` in a chroot.
-6. It creates an EFI boot entry.
+4. It restores the snapshot's fsmeta and works out the plan: which filesystems were on which disk. This is
+   where it stops if another disk needs a decision.
+5. It asks you to type the disk name, replays the captured `sfdisk` dump onto the disk, and makes each
+   filesystem again with its UUID and label.
+6. It restores the snapshot, leaves `fstab` as it was (the UUIDs are the old ones), and runs `grub-install`,
+   `update-initramfs` and `update-grub` in a chroot.
+7. On a UEFI machine, it creates an EFI boot entry.
 
 ## Rebuild the head node
 
