@@ -2,7 +2,7 @@
 
 **Status:** pre-alpha. This tree is the clean home of the product; the code is being extracted from
 a private, single-site implementation that has run a real GPU cluster in production since 2026-09.
-**Date:** 2026-10-19 (status updated 2026-11-27)
+**Date:** 2026-10-19 (status updated 2026-12-01)
 
 ## Decisions taken
 
@@ -16,21 +16,25 @@ a private, single-site implementation that has run a real GPU cluster in product
 ## 1. What Noctyx is
 
 The night-shift operator for a small self-hosted AI cluster: GPU boxes, TP pairs and a NAS, run by
-one person or a small team. One console that **deploys** model recipes safely, **caches** every model
-locally, **protects** the machines and their data, and **watches** all of it with an LLM that explains
-what it sees.
+one person or a small team. (A TP pair is two machines that serve one model together, with tensor
+parallelism.) It is one console that does four things:
+
+- it **deploys** model recipes safely;
+- it **caches** every model locally;
+- it **protects** the machines and their data;
+- it **watches** all of it with an LLM that explains what it sees.
 
 | Pillar | What it does | Built (private) |
 |---|---|---|
-| **Deploy** | Slots (a GPU box or a TP pair) serve one recipe each. Deploy = build and download while the current model keeps serving, then switch under the slot's GPU lock and roll back automatically if the new one does not come up. Discovery ranks public recipes that fit your hardware by measured speed or recency | yes |
+| **Deploy** | Slots (a GPU box or a TP pair) serve one recipe each. A deploy builds and downloads while the current model keeps serving. It then switches under the slot's GPU lock, and rolls back automatically if the new model does not come up. Discovery ranks public recipes that fit your hardware by measured speed or recency | yes |
 | **Cache** | One deduplicated copy of every Hugging Face model on the cluster, served back as `HF_ENDPOINT`: local first, upstream passthrough, serves the local copy when the Hub is unreachable | yes |
 | **Protect** | Nightly restic snapshots of every node, Docker volumes, consistent database dumps (postgres, mariadb, redis, sqlite — discovered, no setup), bare-metal restore images, retention, verification | yes |
 | **Watch** | Live fleet console: GPU/CPU/NVMe temperatures, power, tokens/s per model, alerts with LLM triage, a morning brief, host hygiene with one-click fixes | yes |
 
-**Positioning.** Backup tools and GPU cluster managers both exist; neither serves the fast-growing
+**Positioning.** Backup tools and GPU cluster managers both exist. Neither serves the fast-growing
 crowd running community model recipes on DGX Sparks, RTX workstations and Macs. A search on
-2026-10-19 found ~80 public recipes for this hardware, the popular ones with hundreds to 1,500 stars,
-almost all hand-run shell scripts with no deploy, rollback or health layer. Noctyx is that layer.
+2026-10-19 found ~80 public recipes for this hardware, the popular ones with hundreds to 1,500 stars.
+Almost all are hand-run shell scripts with no deploy, rollback or health layer. Noctyx is that layer.
 Lead with Deploy; Protect is why people trust it with production.
 
 **Who it is for.** Home labs, hobbyists, students, educators, and non-profit / public research — the community that
@@ -60,9 +64,16 @@ audit clause.
 
 ## 3. Where the private implementation stands (measured 2026-10-19)
 
-About 10,000 lines: an orchestrator CLI (≈2,800 lines, Python stdlib), a web console (≈3,900 lines:
-Python server with the HTML/CSS/JS embedded as one string), a per-node agent (bash), a database-dump
-hook, the HF mirror (server + harvester), metrics exporters, a bare-metal restore image, one test file.
+About 10,000 lines:
+
+- an orchestrator CLI (≈2,800 lines, Python stdlib);
+- a web console (≈3,900 lines: Python server with the HTML/CSS/JS embedded as one string);
+- a per-node agent (bash);
+- a database-dump hook;
+- the HF mirror (server + harvester);
+- metrics exporters;
+- a bare-metal restore image;
+- one test file.
 
 Site specifics to remove (counts are lines in code, not docs):
 
@@ -74,15 +85,19 @@ Site specifics to remove (counts are lines in code, not docs):
 | One engine's install paths and names | 54 | 5 |
 | LAN addresses | 6 | 5 |
 
-And the single-site assumptions behind them: one Synology NAS over NFS as the only backup target
-(including a uid workaround), the head node doubling as the UI host, root SSH to every node, UI
-authentication off, self-signed TLS.
+And the single-site assumptions behind them:
+
+- one Synology NAS over NFS as the only backup target (including a uid workaround);
+- the head node doubling as the UI host;
+- root SSH to every node;
+- UI authentication off;
+- self-signed TLS.
 
 ## 4. Target architecture
 
 ```
 noctyx/                     Python package (3.11+), stdlib-first; one wheel + a node agent
-  config/                   schema, validation, `noctyx init` (discovers hosts, writes site.toml)
+  config/                   schema, validation, `noctyx init` (discovers hosts, writes site.json)
   inventory/                hosts, roles, hardware facts, addresses (DHCP/mDNS aware)
   jobs/                     detached jobs (systemd-run), locks, audit log
   protect/                  restic driver, schedule, retention, verify, restore, db dumps
@@ -98,13 +113,19 @@ agent/                      node agent: install, restic wrapper, pre-hooks, expo
 restore-image/              bare-metal restore stick builder
 ```
 
-Principles: every site fact comes from `site.toml` (no literals in code); plug-in interfaces for
-backup targets and recipe kinds; the console is a client of the JSON API; nothing runs as root that
-does not need to (a scoped sudoers file per node instead of root SSH).
+Principles:
 
-**Security defaults for a product:** console login on by default (local accounts; SSO in Fleet),
-per-action authorization for anything that stops a model or touches a backup, TLS with a real
-certificate path (ACME or a site CA), secrets only in root-only files, never in config or logs.
+- every site fact comes from `site.json` (no literals in code);
+- plug-in interfaces for backup targets and recipe kinds;
+- the console is a client of the JSON API;
+- nothing runs as root that does not need to (a scoped sudoers file per node instead of root SSH).
+
+**Security defaults for a product:**
+
+- console login on by default (local accounts; SSO in Fleet);
+- per-action authorization for anything that stops a model or touches a backup;
+- TLS with a real certificate path (ACME or a site CA);
+- secrets only in root-only files, never in config or logs.
 
 ## 5. The recipe deploy spec — the standard-setting move
 
@@ -123,30 +144,44 @@ it — adoption is the point). Then:
 - [x] Name, license, this plan, the tree
 - [x] Privacy check in CI (`tools/privacy_check.py`)
 
-**Phase 1 — Extract (3–4 weeks). In progress — 2026-10-19:** orchestrator, console, directory service,
-HF mirror, node agent + dumps hook, metrics exporters and installers, head-node units and the CLI are
-in the package with every site fact moved to the config (`paths`, `common_exclusions_extra`,
-`hf_mirror.scan_roots`, `recipes.harness_dir`); the reference cluster's own config runs on it beside the
-old tool (console on a trial port, timers still the old tool's). **Cut over the same day:** the reference
-cluster runs on Noctyx's units. **Bare-metal restore image ported** (2026-10-19): `noctyx tool build-stick`
-builds the dual-arch (x86_64 + arm64) recovery stick from the site config; a stick built into an image
-file through a loop device passed all its checks (its key opens a live repository) and booted in UEFI VMs
-on both arches into the recovery menu with the live inventory and snapshots. **First-time setup and a
-macOS head** (2026-10-20): `noctyx init` (the assistant first, then a site config from questions),
-`noctyx setup all` / `setup verify` (every step, then an end-to-end check with a canary backup and restore),
-`setup metrics` (a pinned Prometheus) and `noctyx versions` (every critical component per machine, with
-alerts when one is behind or can be upgraded). The head runs on Linux (systemd) or macOS (launchd, made from
-the same unit templates); only Linux hosts are backed up, Macs are monitored and report Time Machine. CI tests
-both platforms. **Module split started** (2026-11-14): the console's page is a file (`assets/console.html`), no
-longer a string in `console.py`; recipe discovery (`discover.py`) and the schedule's rules (`schedule.py`) are out
-of the orchestrator. Left: the rest of the orchestrator split (recipe deployment, the HF harvest, reboot), the
-page's CSS and JS as files of their own, `noctyx migrate` (move nodes to Noctyx's own layout), a restore on real
-hardware, Alertmanager on a macOS head.
- Port module by module from the private implementation, each
-through the privacy check, none of its history. Order: config + inventory → jobs/locks/audit →
-protect (restic, schedule, dumps) → cache → deploy → watch → console API → web UI split out of
-Python → agent. Exit: a fresh site goes from `pip install` + `noctyx init` to nightly backups,
-a working model cache and one deployed recipe, with zero edits to code.
+**Phase 1 — Extract (3–4 weeks).** Port module by module from the private implementation, each
+through the privacy check, none of its history.
+
+- Order: config + inventory → jobs/locks/audit → protect (restic, schedule, dumps) → cache → deploy →
+  watch → console API → web UI split out of Python → agent.
+- Exit: a fresh site goes from `pip install` + `noctyx init` to nightly backups, a working model cache and
+  one deployed recipe, with zero edits to code.
+
+Status of Phase 1:
+
+- **In progress — 2026-10-19:** orchestrator, console, directory service, HF mirror, node agent + dumps hook,
+  metrics exporters and installers, head-node units and the CLI are in the package. Every site fact has moved
+  to the config (`paths`, `common_exclusions_extra`, `hf_mirror.scan_roots`, `recipes.harness_dir`). The
+  reference cluster's own config runs on it beside the old tool (console on a trial port, timers still the old
+  tool's).
+- **Cut over the same day:** the reference cluster runs on Noctyx's units.
+- **Bare-metal restore image ported** (2026-10-19): `noctyx tool build-stick` builds the dual-arch (x86_64 +
+  arm64) recovery stick from the site config. A stick built into an image file through a loop device passed
+  all its checks (its key opens a live repository). It booted in UEFI VMs on both arches into the recovery
+  menu with the live inventory and snapshots.
+- **First-time setup and a macOS head** (2026-10-20):
+  - `noctyx init` (the assistant first, then a site config from questions);
+  - `noctyx setup all` / `setup verify` (every step, then an end-to-end check with a canary backup and
+    restore);
+  - `setup metrics` (a pinned Prometheus);
+  - `noctyx versions` (every critical component per machine, with alerts when one is behind or can be
+    upgraded).
+
+  The head runs on Linux (systemd) or macOS (launchd, made from the same unit templates). Only Linux hosts are
+  backed up; Macs are monitored and report Time Machine. CI tests both platforms.
+- **Module split started** (2026-11-14): the console's page is a file (`assets/console.html`), no longer a
+  string in `console.py`. Recipe discovery (`discover.py`) and the schedule's rules (`schedule.py`) are out of
+  the orchestrator. Left:
+  - the rest of the orchestrator split (recipe deployment, the HF harvest, reboot);
+  - the page's CSS and JS as files of their own;
+  - `noctyx migrate` (move nodes to Noctyx's own layout);
+  - a restore on real hardware;
+  - Alertmanager on a macOS head.
 
 **Added 2026-11-14 and 15, on the reference cluster first:**
 - *Deploy:* a model swapped by hand is recorded (`recipe-adopt`) and a later swap alerts; watch-only slots; an
@@ -171,15 +206,35 @@ a working model cache and one deployed recipe, with zero edits to code.
 - *Architecture & Hardening:* finished orchestrator split (`recipes.py`, `harvest.py`, `reboot.py`); split console UI into `console.html`, `console.css`, `theme.js`, and `console.js`; session revocation on password change (`session_epoch`), HTTP security headers, POST body cap, filename sanitization; scoped least-privilege sudoers generator (`noctyx sudoers`); pure-stdlib Debian `.deb` node agent packager (`noctyx build-deb`).
 - *Tests & CI:* added `bash -n`, `shellcheck`, and `node --check` in CI; simulated cluster harness (`tools/sim_cluster.py`) with stub OpenAI slot, fake Prometheus/Alertmanager, real `restic` target copy, and `dpkg-deb` verification (290 tests passing).
 
+**Added 2026-12-01 (0.9.7):**
+- *Deploy:* `script` recipes check Docker access and run their build and download before the switch; the answer
+  check allows up to 400 tokens.
+- *Cache:* `hf-harvest` runs on macOS hosts.
+- *Watch:* model pills on the kiosk, cluster views and fleet tiles (solid = serving, dashed = tensor-parallel
+  worker, red = not answering); a replaced model leaves the LLM rows when its live gauges do.
+
 Still open: `noctyx migrate`, a slot deployed end-to-end by Noctyx on the reference cluster, and a bare-metal restore drill on real hardware.
 
-**Phase 2 — Harden (3–4 weeks). Started 2026-10-19:** console accounts (scrypt passwords, viewer /
-operator / admin, signed HttpOnly SameSite=Strict session cookies, sign-in lockout, Origin check on every
-POST, per-user display settings), themes and a settings drawer, About, Kiosk. Console auth and roles; scoped sudo; backup target plug-ins
-(S3/B2, local disk, NAS over REST); packaging (wheel + .deb for the agent), upgrades between
-versions; CI with a simulated cluster (containers as nodes, a fake GPU exporter, a stub
-OpenAI-compatible server for deploy tests); hardware-in-the-loop runs on the reference cluster before
-each release; user docs (install, concepts, recipes, restore drills).
+**Phase 2 — Harden (3–4 weeks). Started 2026-10-19:** console accounts, themes and a settings drawer, About,
+Kiosk. The console accounts have:
+
+- scrypt passwords;
+- viewer / operator / admin roles;
+- signed HttpOnly SameSite=Strict session cookies;
+- sign-in lockout;
+- an Origin check on every POST;
+- per-user display settings.
+
+The scope of Phase 2:
+
+- console auth and roles;
+- scoped sudo;
+- backup target plug-ins (S3/B2, local disk, NAS over REST);
+- packaging (wheel + .deb for the agent), upgrades between versions;
+- CI with a simulated cluster (containers as nodes, a fake GPU exporter, a stub OpenAI-compatible server for
+  deploy tests);
+- hardware-in-the-loop runs on the reference cluster before each release;
+- user docs (install, concepts, recipes, restore drills).
 
 **Phase 3 — Community beta (4–6 weeks).** 3–5 outside sites (DGX Spark pairs, RTX workstations) from
 the recipe and benchmark community; `[deploy]` spec v0 with PRs to a few popular recipes; weekly
@@ -193,7 +248,7 @@ from a real failure with Noctyx.
 ## 7. Moving the reference cluster onto Noctyx
 
 The private implementation keeps running the reference cluster until Noctyx reaches parity there.
-Then the site switches to Noctyx with its own private `site.toml` (never committed to the public
+Then the site switches to Noctyx with its own private `site.json` (never committed to the public
 repo), and the private implementation is archived. The reference cluster stays the hardware test
 bed for every release.
 

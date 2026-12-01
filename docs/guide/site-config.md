@@ -1,18 +1,27 @@
 # Site config reference
 
-Everything that varies between sites lives in one JSON file, the site config: hosts, the NAS, schedules,
-retention, backup policy, the HF mirror, recipe slots and catalog, the assistant's LLM endpoint, console
-defaults and path overrides. Its path is `NOCTYX_CONFIG` (default `/etc/noctyx/site.json`), and
-[`examples/site.example.json`](../../examples/site.example.json) is a starting point. This page lists every block
-and every key the code reads, with its default. **required** marks a key with no default: the commands that use
-it fail without it.
+Everything that varies between sites lives in one JSON file, the site config. It holds the hosts, the NAS,
+schedules, retention, backup policy, the HF (Hugging Face) mirror, recipe slots and catalog, the assistant's LLM
+endpoint, console defaults and path overrides.
+
+Its path is `NOCTYX_CONFIG` (default `/etc/noctyx/site.json`).
+[`examples/site.example.json`](../../examples/site.example.json) is a starting point.
+
+This page lists every block and every key the code reads, with its default. **required** marks a key with no
+default: the commands that use it fail without it. A name in angle brackets, such as `<etc>` or `<state>`, stands
+for the directory of that name in [paths](#paths).
 
 Related pages: [install](install.md) · [accounts](accounts.md) · [console](console.md) · [upgrade](upgrade.md).
 
-**Who writes the file.** `sudo noctyx init` writes it from questions (see [install](install.md)), and running it
-again edits it: an existing site's values are the defaults, its storage, repositories and host entries are kept,
-and new nodes only add. Editing by hand is optional. A few commands, and the console actions that call them,
-rewrite *one* top-level block in place and leave the rest of the file byte for byte:
+**Who writes the file.** `sudo noctyx init` writes it from questions (see [install](install.md)). Running `init`
+again edits the file:
+
+- an existing site's values are the defaults;
+- its storage, repositories and host entries are kept;
+- new nodes only add.
+
+Editing by hand is optional. A few commands, and the console actions that call them, rewrite *one* top-level block
+in place and leave the rest of the file byte for byte:
 
 | Command | Block |
 |---|---|
@@ -29,13 +38,19 @@ rewrite *one* top-level block in place and leave the rest of the file byte for b
 | `hygiene-set` | `hygiene` |
 
 A block that is missing is inserted just before `"schedule": {`, or last in the file when there is none. Every
-rewrite is re-parsed before an atomic replace, keeps the file's owner and mode, and is written to the audit log.
-The file as it was is kept first in `<state>/config-history` ([checkpoints](checkpoints.md#the-site-configs-history)).
+rewrite:
 
-**Its mode.** `noctyx setup owner` makes the file `0640 root:<repo_owner>`: the directory service runs as the
-repository owner and reads it. The file holds no secrets (keys and logins live in `repo_keys`, `repo_creds` and
-`llm_keys`), so do not make it `0600`: the directory service then fails to start. `init` and the commands above keep
-the mode and group a rewrite finds.
+- first keeps the file as it was in `<state>/config-history`
+  ([checkpoints](checkpoints.md#the-site-configs-history));
+- is re-parsed before an atomic replace;
+- keeps the file's owner and mode;
+- is written to the audit log.
+
+**Its mode.** `noctyx setup owner` makes the file `0640 root:<repo_owner>`. The directory service (the head's HTTPS
+service for the inventory and the throughput probe) runs as the repository owner, the user that owns the
+repository files, and reads the config. The file holds no secrets: keys and logins live in `repo_keys`,
+`repo_creds` and `llm_keys`. Do not make it `0600`, because the directory service then fails to start. `init` and
+the commands above keep the mode and group a rewrite finds.
 
 ## Top level
 
@@ -110,22 +125,26 @@ skipped.
 | `user` | SMB: the NAS account | none |
 | `options` | mount options in place of the defaults | NFS: `resvport,hard` on macOS, `hard,_netdev` on Linux |
 
-`sudo noctyx setup mount` mounts every share that is not mounted, creates every local spindle's directory, then
-makes `repo_root` and the HF store and checks the repository owner can write them:
+`sudo noctyx setup mount` does the following:
 
-- **NFS** (both platforms): `mount -t nfs -o <options> server:path mount`. The NAS checks the writer's uid: set
+- It mounts every share that is not mounted, and creates every local spindle's directory.
+- Then it makes `repo_root` and the HF store, and checks that the repository owner can write them.
+
+How a share is mounted depends on its protocol and the platform:
+
+- **NFS** (both platforms): `mount -t nfs -o <options> server:path mount`. The NAS checks the writer's uid, so set
   `server.repo_owner_uid` to the uid the NAS lets write.
-- **SMB on macOS**: `mount_smbfs` run as the repository owner (smbfs files belong to whoever mounted the share, and
-  the endpoint runs as that user); it asks for the share's password on the terminal.
+- **SMB on macOS**: `mount_smbfs`, run as the repository owner. (smbfs files belong to whoever mounted the share,
+  and the endpoint runs as that user.) It asks for the share's password on the terminal.
 - **SMB on Linux**: `mount -t cifs` with a credentials file `<etc>/smb-<spindle>.cred` (0600; the password is asked
-  once), files owned by the repository owner.
+  once). The files are owned by the repository owner.
 
-On Linux it prints the `/etc/fstab` line that mounts the share at boot. A Mac has no such line: after a reboot run
-`sudo noctyx setup mount` again (`noctyx setup verify` reports a share that is not mounted).
+On Linux the command prints the `/etc/fstab` line that mounts the share at boot. A Mac has no such line. After a
+reboot, run `sudo noctyx setup mount` again (`noctyx setup verify` reports a share that is not mounted).
 
 ## repositories
 
-A list of `{ "id": "gpu-01" }`. Several hosts can share one repository (cross-host dedup); each host names its
+A list of `{ "id": "gpu-01" }`. Several hosts can share one repository (cross-host dedup). Each host names its
 repository in `hosts[].repo`. The example's `spindle` key is not read. A host's spindle comes from
 `hosts[].spindle`.
 
@@ -146,11 +165,15 @@ repository in `hosts[].repo`. The example's `spindle` key is not read. A host's 
 | `boot`, `root_disk`, `lvm`, `vg`, `lv`, `restore_template` | bare-metal restore facts written to the directory inventory | none |
 | `used_gb` | shown by `noctyx hosts` | none |
 
-**Only Linux hosts are backed up.** A host with `"os": "macos"` is always monitored: facts, live metrics, LLM
-servers and its Time Machine status, never a restic backup, whatever its `repo` or `backup` say (a Mac has Time
-Machine, and the agent is a Linux one). `backup`, `install-agent` and `policy-apply` skip it. A Mac can still be
-the head: `init` writes its own entry with `"local": true` and `"backup": false`. A Linux head's entry gets
-`"local": true` and its own repository (unless you answer no, or pass `--no-head-backup`).
+**Only Linux hosts are backed up.** A host with `"os": "macos"` is always monitored only, whatever its `repo` or
+`backup` say:
+
+- Noctyx shows its facts, live metrics, LLM servers and Time Machine status.
+- It never gets a restic backup. A Mac has Time Machine, and the agent is a Linux one.
+- `backup`, `install-agent` and `policy-apply` skip it.
+
+A Mac can still be the head: `init` writes its own entry with `"local": true` and `"backup": false`. A Linux head's
+entry gets `"local": true` and its own repository (unless you answer no, or pass `--no-head-backup`).
 
 ## profiles
 
@@ -158,9 +181,13 @@ the head: `init` writes its own entry with `"local": true` and `"backup": false`
 profile is `system` (`["/"]`). A profile can ship its own exclusion list as `<etc>/exclusions-<profile>.conf`,
 which then replaces the common one. The example's `description` and `exclusions` keys are not read.
 
-`init` adds two profiles when they are missing: `system` (`/`, scheduled nightly 01:00–07:00) and `config`
-(`/etc` and `/usr/local/etc`: configuration only, a first backup in seconds, unscheduled). Check the size of
-anything you add to a quick profile first (`du -sh`): a home directory can hold hundreds of GB of models.
+`init` adds two profiles when they are missing:
+
+- `system`: `/`, scheduled nightly 01:00–07:00.
+- `config`: `/etc` and `/usr/local/etc`. Configuration only, a first backup in seconds, unscheduled.
+
+Before you add anything to a quick profile, check its size (`du -sh`): a home directory can hold hundreds of GB of
+models.
 
 ## schedule
 
@@ -208,8 +235,8 @@ sudo noctyx schedule-set --profile system --host gpu-02 --disable
 
 ## backup_policy
 
-What each backup covers. A host override in `hosts` replaces the boolean values and adds to the lists. Edit it on
-the console's Configuration page or with `policy-set`, then push it with `policy-apply`.
+What each backup covers. A host override in `hosts` replaces the boolean values and adds to the lists. Edit the
+block on the console's Configuration page or with `policy-set`, then push it to the nodes with `policy-apply`.
 
 | Key | Meaning | Default |
 |---|---|---|
@@ -254,8 +281,8 @@ morning brief. It only produces text and never runs anything.
 | `ask_prompt` | Ask Noctyx's system prompt, replacing the built-in one ([what it may use](assistant.md#what-ask-is-told)) | `""` (the built-in) |
 | `ask_notes` | text added after Ask's system prompt, under "Notes from this site's admins" (at most 4,000 characters) | `""` |
 
-`noctyx init` writes this block first, before anything else: it finds and tests an endpoint, and a key you type
-goes to `<llm_keys>/assistant` (0600) with `"key_host": "assistant"`. See [the assistant](assistant.md).
+`noctyx init` writes this block first, before anything else. It finds and tests an endpoint. A key you type goes
+to `<llm_keys>/assistant` (0600) with `"key_host": "assistant"`. See [the assistant](assistant.md).
 
 ```bash
 sudo noctyx assistant-set --json '{"enabled": true, "url": "http://192.0.2.21:8000/v1", "timeout_seconds": 60}'
@@ -318,9 +345,18 @@ sudo noctyx checkpoint-set --json '{"max_age_hours": 2, "require": true}'
 
 ## signals
 
-The thresholds of the early warnings ([early warnings](signals.md)): `full_within_days` (7), `growth_gb_per_hour`
-(200), `nfs_slow_ratio` (0.25), `nfs_op_seconds` (0.5), `endpoint_seconds` (2), `ssh_failed_per_15m` (20),
-`fabric_retransmits_per_second` (1). Every key is optional; `noctyx heal` renders them into the alert rules.
+The thresholds of the [early warnings](signals.md). Every key is optional. `noctyx heal` renders them into the
+alert rules.
+
+| Key | Default |
+|---|---|
+| `full_within_days` | `7` |
+| `growth_gb_per_hour` | `200` |
+| `nfs_slow_ratio` | `0.25` |
+| `nfs_op_seconds` | `0.5` |
+| `endpoint_seconds` | `2` |
+| `ssh_failed_per_15m` | `20` |
+| `fabric_retransmits_per_second` | `1` |
 
 ```bash
 sudo noctyx signals-set --json '{"growth_gb_per_hour": 500}'
@@ -375,7 +411,8 @@ sudo noctyx recipe-deploy --slot gpu --recipe my-model           # prints the pl
 
 ## backup_targets
 
-Optional secondary 3-2-1 backup targets copied to by `noctyx copy --target NAME` (or from **Configuration › Secondary backup targets**):
+Optional secondary 3-2-1 backup targets. Copy to one with `noctyx copy --target NAME`, or from
+**Configuration › Secondary backup targets**:
 
 ```json
 "backup_targets": {
@@ -385,11 +422,14 @@ Optional secondary 3-2-1 backup targets copied to by `noctyx copy --target NAME`
 }
 ```
 
-Supported kinds: `local`, `rest`, `s3`, `b2`, `sftp`. Keep credentials in root-only `<etc>/target-creds/<name>.env` files (or a custom `credentials_file` path), never in `site.json`.
+Supported kinds: `local`, `rest`, `s3`, `b2`, `sftp`. Keep credentials in root-only
+`<etc>/target-creds/<name>.env` files (or a custom `credentials_file` path), never in `site.json`.
 
 ## alerting
 
-Optional external alert routing channels rendered into `alertmanager.yml` by `noctyx setup alerting` / `noctyx alerting-apply` (works on both Linux systemd and macOS launchd). Every alert still delivers to the local console webhook first (`continue: true`).
+Optional channels that route alerts to external services. `noctyx setup alerting` / `noctyx alerting-apply`
+renders them into `alertmanager.yml`, on both Linux (systemd) and macOS (launchd). Every alert still goes to the
+local console webhook first (`continue: true`).
 
 ```json
 "alerting": {
@@ -414,7 +454,7 @@ These are the display defaults for every browser that has no settings of its own
 | Key | Values |
 |---|---|
 | `mode` | `dark`, `light`, `system` |
-| `theme` | `noctyx`, `ember`, `mono`, `github`, `catppuccin`, `custom` |
+| `theme` | `noctyx`, `ember`, `mono`, `github`, `catppuccin`, `phosphor`, `p1green`, `p3amber`, `nixie`, `synthwave`, `arctic`, `redops`, `aurora`, `outrun`, `lcd`, `custom` |
 | `tunit` | `F` or `C` |
 | `custom` | `#rrggbb` for any of `bg`, `panel`, `text`, `muted`, `accent`, `line`, `ok`, `warn`, `bad` |
 
@@ -426,7 +466,8 @@ console's **save as site default** button. Each save replaces the whole `setting
 
 Every file, directory, unit and user name Noctyx touches has a default in
 [`src/noctyx/paths.py`](../../src/noctyx/paths.py). The `paths` block overrides any of them. Unknown keys are
-ignored. A `NOCTYX_PATH_<NAME>` environment variable overrides both (`NOCTYX_PATH_UNIT_PREFIX=...`).
+ignored. A `NOCTYX_PATH_<NAME>` environment variable overrides both the default and the block
+(`NOCTYX_PATH_UNIT_PREFIX=...`).
 
 ```bash
 noctyx paths     # {"config": ..., every effective path}

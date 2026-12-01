@@ -1,9 +1,11 @@
 # The console
 
-The console is a single web app on the head node (`https://<head>:20996`, set by `server.ui_port`) for watching
-and running the cluster: fleet metrics, LLM throughput, backups, hygiene, recipes, configuration and a wall
-display. Each panel polls its own endpoint and repaints itself, so the page never does a full refresh. This page
-tours the views, the display settings, keyboard keys and URLs, and the Prometheus endpoint. You can try
+The console is a single web app for watching and running the cluster. It runs on the head node, the machine that
+runs Noctyx and manages the others, at `https://<head>:20996` (the port is set by `server.ui_port`). It shows fleet
+metrics, LLM throughput, backups, hygiene, recipes, configuration and a wall display. Each panel polls its own
+endpoint and repaints itself, so the page never does a full refresh.
+
+This page tours the views, the display settings, keyboard keys and URLs, and the Prometheus endpoint. You can try
 everything on sample data with `noctyx demo` ([install](install.md#demo-mode)).
 
 Related pages: [accounts](accounts.md) · [site config](site-config.md) · [install](install.md).
@@ -12,12 +14,20 @@ Related pages: [accounts](accounts.md) · [site config](site-config.md) · [inst
 
 ![The header menus](../screenshots/menu.png)
 
-The header has four menus: **Monitor** (Dashboard, Machines, Cluster, Self-repair), **Deploy** (Recipes), **Configure**
-(Backups, Retention, Model mirror, Assistant LLM, Self-repair, Checkpoints) and **Kiosk**. It also shows the page name, the head and node count, the
-clock, status pills (*backups N/N on schedule*, alerts) and your sign-in state. **Ask** opens a drawer where the
-assistant answers questions about the site from its own data, and can offer an action as a button for you to
-click (see [Assistant](assistant.md#ask-noctyx)). The gear
-opens the display settings. Click the logo for About.
+The header has four menus:
+
+- **Monitor**: Dashboard, Machines, Cluster, Self-repair
+- **Deploy**: Recipes
+- **Configure**: Backups, Retention, Model mirror, Assistant LLM, Self-repair, Checkpoints
+- **Kiosk**
+
+The header also shows the page name, the head and node count, the clock, status pills (*backups N/N on schedule*,
+alerts) and your sign-in state. Three more controls sit there:
+
+- **Ask** opens a drawer where the assistant answers questions about the site from its own data. It can offer an
+  action as a button for you to click (see [Assistant](assistant.md#ask-noctyx)).
+- The gear opens the display settings.
+- The logo opens About.
 
 A panel whose content is wider than the panel scrolls sideways, with a scrollbar that is always visible. Prose
 in a table (an alert's summary and triage) wraps, so the columns after it (*act in*, *silence*) stay in view.
@@ -43,11 +53,11 @@ collapse it with ▾. The layout is saved in the browser. **Reset panel layout**
 
 | Panel | Shows |
 |---|---|
-| Cluster | fleet tokens/s, running requests, GPU power, tokens generated in 24 h, network, health. One row per node and model |
-| Fleet | a card per node: CPU, GPU, temperature and power, network, memory, disk, the model it serves, uptime, its next scheduled backup |
+| Cluster | fleet tokens/s, running requests, GPU power, tokens generated in 24 h, network, health. One row per node, with a pill for each model it serves ([model pills](#cluster-cluster)) |
+| Fleet | a card per node: CPU, GPU, temperature and power, network, memory, disk, the model it serves (a pill on its own line), uptime, its next scheduled backup |
 | Machine Report | the selected node, with tabs **overview, llm, network, storage, gpu, health** (with its ssh logins, RoCE ports and NFS mounts: [early warnings](signals.md)), **backups**, and *backup now* / *verify now* (backed-up hosts only) |
 | Storage Tiers | NAS free and used space, size per repository, growth forecast |
-| Alerts | firing alerts with LLM triage (when an assistant is configured); silence one for a while; on a component alert *upgrade* it (or *upgrade all N*, one machine first), *take* a release newer than Noctyx's pin, or *skip* that release ([upgrade](upgrade.md#acting-on-a-component-alert)); on `NoctyxNeedsAttention`, *repair now*; under an alert self-repair has a playbook for, what it did about it ([self-repair](self-repair.md)) |
+| Alerts | firing alerts with LLM triage (when an assistant is configured), and the actions on them listed below the table |
 | Morning Brief | the assistant's summary of the fleet |
 | Hygiene | housekeeping findings per host, the space each fix frees, fixes you can run |
 | Snapshot Browser | browse and search (`*.conf`) any snapshot; operators can download files and directories. Restore to staging or the host |
@@ -56,6 +66,14 @@ collapse it with ▾. The layout is saved in the browser. **Reset panel layout**
 | Jobs / Audit | recent lines of the audit log |
 | Network | last measured throughput per host (*probe all*) |
 | Console | buttons for status, probe, capacity, snapshots, schedule dry run, hygiene report, backups and more. In token mode, also the token field |
+
+**What you can do in the Alerts panel:**
+
+- Silence any alert for a while.
+- On a component alert: *upgrade* the component (or *upgrade all N*, one machine first), *take* a release newer
+  than Noctyx's pin, or *skip* that release ([upgrade](upgrade.md#acting-on-a-component-alert)).
+- On `NoctyxNeedsAttention`: *repair now*.
+- Under an alert that self-repair has a playbook for, read what it did about it ([self-repair](self-repair.md)).
 
 Click a node in Fleet to open its report:
 
@@ -66,35 +84,42 @@ A bare `/#gpu-01` selects a host.
 
 **What the report's overview shows:**
 
-- **Vitals, filesystems, block devices:** the host's facts, read over ssh (for the head, with `"local": true`,
-  read on the head itself), cached up to 10 minutes. They need no Prometheus.
+- **Vitals, filesystems, block devices:** the host's facts, read over ssh and cached up to 10 minutes. For the
+  head, with `"local": true`, they are read on the head itself. They need no Prometheus.
 - **Live numbers** (the gauges, sparklines and the llm, network, storage, gpu and health tabs) come from Prometheus
   on `127.0.0.1:9090`. A head without one shows the facts only; `sudo noctyx setup metrics` installs it (see
   [install](install.md)).
 - **Components:** every critical component Noctyx tracks on that machine (Noctyx itself, restic, rest-server,
-  Prometheus, node_exporter, the agent) with the installed version, Noctyx's pin, the latest upstream release, its
-  state, and the buttons that act on it: *upgrade* where Noctyx installs it, *take* a release newer than the pin
-  (Prometheus, Alertmanager, node_exporter), *skip* a newer release, *unskip*, and *what X changes*: the
-  release notes in a few lines
-  (see [upgrade](upgrade.md#acting-on-a-component-alert)). The table
-  is `noctyx versions`' last run (nightly, or by hand); the line under it says when. See
+  Prometheus, node_exporter, the agent). For each one it shows the installed version, Noctyx's pin, the latest
+  upstream release and its state. The buttons that act on a component
+  (see [upgrade](upgrade.md#acting-on-a-component-alert)):
+  - *upgrade*, where Noctyx installs it;
+  - *take* a release newer than the pin (Prometheus, Alertmanager, node_exporter);
+  - *skip* a newer release, and *unskip*;
+  - *what X changes*: the release notes in a few lines.
+
+  The table is `noctyx versions`' last run (nightly, or by hand); the line under it says when. See
   [upgrade](upgrade.md#component-versions).
 - **A monitored host** (a Mac, or a host with `"backup": false` or no repository) has no *backup now* / *verify now*
-  buttons. In place of the snapshots card and the *Noctyx agent* line it shows its own backups: for a Mac a
-  **Time Machine** card (the last finished backup, the destination, *backing up now* while one runs; amber when
-  the last one is more than two days old) and a Backups line saying Time Machine backs it up. Noctyx never backs
-  a Mac up.
+  buttons. In place of the snapshots card and the *Noctyx agent* line it shows its own backups. For a Mac these
+  are:
+  - a **Time Machine** card: the last finished backup, the destination, and *backing up now* while one runs. It
+    turns amber when the last backup is more than two days old;
+  - a Backups line saying Time Machine backs it up.
+
+  Noctyx never backs a Mac up.
 
 ## Machines (`/machines`)
 
-Every machine on one page, so nothing needs digging for. A strip on top counts the machines up, the ones that need a
-look, backups on schedule, active alerts, tokens per second and the day's self-repairs. Below, one card per
-machine, the ones that need a look first, each with:
+Every machine on one page. A strip on top counts the machines up, the ones that need a look, backups on schedule,
+active alerts, tokens per second and the day's self-repairs. Below it is one card per machine, the ones that need a
+look first. Each card shows:
 
-- **why it needs a look**, in words (red: a backup stale or never made, a machine not answering, a hung or failing
-  NFS mount, a critical alert, a problem self-repair left to a person; amber: a late or failed backup, a disk over
-  85 % or filling within two weeks, a reboot required, components behind, failed units, hygiene warnings, a new
-  ssh source address, fabric link errors, a warning alert), or "all good";
+- **why it needs a look**, in words, or "all good":
+  - red: a backup stale or never made, a machine not answering, a hung or failing NFS mount, a critical alert, a
+    problem self-repair left to a person;
+  - amber: a late or failed backup, a disk over 85 % or filling within two weeks, a reboot required, components
+    behind, failed units, hygiene warnings, a new ssh source address, fabric link errors, a warning alert;
 - its **role** (head node, a recipe slot, a pair's head or worker) and system (OS, architecture, uptime,
   containers, updates);
 - **vitals** (CPU, load, memory, temperatures) and its **GPU**;
@@ -110,19 +135,28 @@ Click a machine's name, or **open →**, for its own page. The page refreshes ev
 
 ## Machine (`/machine?host=…`)
 
-One machine, everything at once, with what can be done about it. **‹ ›**, the arrow keys **← →** or the dropdown
-(each machine with its status) walk the fleet.
+One machine, everything at once, with what you can do about it. To walk the fleet, use **‹ ›**, the arrow keys
+**← →** or the dropdown, which lists each machine with its status.
 
-- **The header**: status, role and addresses, then each reason it needs a look as a chip that scrolls to the
-  details, with the fix where there is one (a backup now, a reboot, repair now). Below it, the machine's actions:
-  **backup now**, **verify now**, **checkpoint now**, **repair now**, **reboot…** (when it may), **ask about it**
-  (Ask Noctyx, with the question filled in), and links to the self-repair log and its snapshots. A started job
-  shows its progress next to them.
-- **The sections**: vitals (the last hour), LLM, GPU, storage (filesystems, NVMe health, disk I/O, and when the
-  root disk would be full), network, health with the fabric, NFS mounts and ssh, backups (schedule, recent
-  snapshots, agent jobs), components (**upgrade**, **take**, **skip**), hygiene (each fix), alerts (**silence** 1 h or
-  24 h), self-repair (**repair now**), the changes Noctyx made (**undo**), and the system (OS, CPU, memory,
-  addresses, disks and serials).
+- **The header** shows the status, role and addresses. Each reason the machine needs a look follows as a chip that
+  scrolls to the details, with the fix where there is one (a backup now, a reboot, repair now).
+- **The actions** sit below the header: **backup now**, **verify now**, **checkpoint now**, **repair now**,
+  **reboot…** (when it may), **ask about it** (Ask Noctyx, with the question filled in), and links to the
+  self-repair log and its snapshots. A started job shows its progress next to them.
+- **The sections:**
+  - vitals (the last hour);
+  - LLM;
+  - GPU;
+  - storage (filesystems, NVMe health, disk I/O, and when the root disk would be full);
+  - network;
+  - health, with the fabric, NFS mounts and ssh;
+  - backups (schedule, recent snapshots, agent jobs);
+  - components (**upgrade**, **take**, **skip**);
+  - hygiene (each fix);
+  - alerts (**silence** 1 h or 24 h);
+  - self-repair (**repair now**);
+  - the changes Noctyx made (**undo**);
+  - the system (OS, CPU, memory, addresses, disks and serials).
 
 It refreshes every 15 seconds (`GET /api/v1/machine/<host>`). The Machine Report on the dashboard links to it.
 
@@ -133,41 +167,62 @@ It refreshes every 15 seconds (`GET /api/v1/machine/<host>`). The Machine Report
 Systems only, one dense row per node: gauges, LLM queue and throughput, and the last hour's charts for
 CPU/GPU, tokens/s and network. The footer has the fleet totals.
 
+**Model pills.** The model a machine serves is shown as a pill, a small rounded label, beside the machine's name.
+You find it in four places: under the name in this page's rows, in the dashboard's Cluster panel, on its own line
+in the Fleet cards, and in each kiosk tile's header.
+
+| Pill | Means |
+|---|---|
+| solid | the machine serves that model |
+| dashed | the machine is a tensor-parallel worker: it runs part of a model that another node serves |
+| red | the endpoint is not answering |
+
+A machine that serves two models shows two pills. A model that was replaced leaves these views once it is no
+longer scraped.
+
 ## Recipes (`/recipes`)
 
 ![Recipes](../screenshots/recipes.png)
 
-A card per GPU slot shows what it serves, whether it answers, drift between what Noctyx started and what is
-running, and the deployment history. From the card you can:
+A GPU slot is one GPU machine, or the head and worker of a tensor-parallel pair. A card per slot shows what it
+serves, whether it answers, drift between what Noctyx started and what is running, and the deployment history.
+From the card you can:
 
 - **deploy**: build and download while the current model keeps serving, then switch
 - **prepare**: build only
 - **stop**, **start**, **roll back**
 
+Each card also shows:
+
+- who is on the slot's GPU: the processes using it, the lock's holder and anyone waiting for it;
+- the slot's answer check: whether its model still answers the fixed prompts as recorded, and when that was last
+  asked ([recipes](recipes.md#does-it-still-answer-the-same));
+- when the slot serves a model other than the recorded one, the command that records the swap (`recipe-adopt`,
+  CLI only);
+- on a watch-only slot (one that Noctyx reports but never switches), that it is watch-only.
+
 Below the cards, **Discover on GitHub** searches for public recipes that fit this cluster's hardware. Sort them by
-`fastest`, `newest` or `stars`, and **add** one to the **Catalog**. The CLI equivalents are `recipe-deploy`,
-`recipe-stop`, `recipe-start`, `recipe-rollback`, `recipe-status`, `recipe-catalog` and `recipe-discover`. A card
-whose slot serves a model other than the recorded one names the command that records the swap
-(`recipe-adopt`, CLI only); a watch-only slot's card says so. Each card shows who is on the slot's GPU (the processes
-using it, the lock's holder and anyone waiting for it) and the slot's answer check:
-whether its model still answers the fixed prompts as recorded, and when that was last asked
-([recipes](recipes.md#does-it-still-answer-the-same)).
+`fastest`, `newest` or `stars`, and **add** one to the **Catalog**.
+
+The CLI equivalents are `recipe-deploy`, `recipe-stop`, `recipe-start`, `recipe-rollback`, `recipe-status`,
+`recipe-catalog` and `recipe-discover`.
 
 ## Self-repair (`/heal`)
 
 What `noctyx heal` found, decided and ran, and the ways back:
+
 - whether repairs are on and whether they are frozen, with **unfreeze** and **repair now**;
 - the repairs this hour against the budget;
-- the open problems with their state and why, and under each one that is a person's turn the assistant's
-  diagnosis: a likely cause and a next step ([self-repair](self-repair.md#diagnosis));
+- the open problems with their state and why. Under each one that is a person's turn, the assistant's
+  diagnosis gives a likely cause and a next step ([self-repair](self-repair.md#diagnosis));
 - the last day's repairs;
 - each playbook's mode;
 - the log, newest first. Filter it by machine, playbook or text. Open a run for its steps, and a command for its
   exit code and output;
 - **Changes:** every change Noctyx made to a machine, its state (in effect, undone, rolled back), the checkpoint it
   waited for, and **undo** on the newest one in effect (admin);
-- **Checkpoints** (on request: it asks every machine's repository): each machine's checkpoint snapshots and the
-  changes each was taken before, with **checkpoint now**;
+- **Checkpoints:** each machine's checkpoint snapshots and the changes each was taken before, with
+  **checkpoint now**. They load on request, because the page asks every machine's repository;
 - **Noctyx itself:** the self-checkpoints, and the `self-rollback` command (not a button: it restarts the console).
 
 See [self-repair](self-repair.md#the-log) and [checkpoints](checkpoints.md).
@@ -184,42 +239,62 @@ has an anchor that the Configure menu links to:
 | `/config#sec-backups` | All hosts (Docker volumes, database dumps, extra excludes, extra SQLite files) and the per-host table |
 | `/config#sec-retention` | daily, weekly and monthly snapshots kept |
 | `/config#sec-mirror` | HF mirror status, `HF_ENDPOINT`, atomic write-through toggle (`hf_mirror.write_through`), nightly harvest, hosts to harvest, bandwidth limit, **harvest now** |
-| `/config#sec-targets` | secondary 3-2-1 backup targets (S3, Backblaze B2, REST, SFTP, USB): add, edit, remove, **copy now** and **verify** (`target-set`, `copy --target`) |
+| `/config#sec-targets` | secondary 3-2-1 backup targets (S3, Backblaze B2, REST, SFTP, USB) from `backup_targets` in the site config: whether each is ready, **dry run** and **copy now** (`copy --target`) |
 | `/config#sec-alerting` | external alert routing (ntfy, Pushover, Slack, Telegram, Email, generic webhook), **save & apply** (`alerting-set` + `setup alerting`) and **send test alert** (`alerting-test`) |
 | `/config#sec-assistant` | assistant endpoint, model, timeout, fallback, API key, **test**, **save assistant** |
 | `/config#sec-checkpoints` | checkpoints before changes and apt, how recent a snapshot counts, the waits, required or not, **save checkpoints**; the site config's history with what restoring each copy changes, and **restore** |
 | `/config#sec-heal` | self-repair: on or report only, repairs per hour, freeze, disk limit, each playbook's mode, units and model servers it may restart, automatic upgrades (off by default), **save self-repair** |
 
-Saving runs the same validated CLI commands (`policy-set`, `target-set`, `alerting-set`, `assistant-set`, `heal-set`,
-`checkpoint-set`, `config-restore`). See
-[the site config](site-config.md#backup_policy). Saving needs the `admin` role in accounts mode.
+Saving runs the same validated CLI commands (`policy-set`, `alerting-set`, `assistant-set`, `heal-set`,
+`checkpoint-set`, `config-restore`). See [the site config](site-config.md#backup_policy). Saving needs the `admin`
+role in accounts mode.
 
 ## Kiosk (`/kiosk`)
 
 ![Kiosk](../screenshots/kiosk.png)
 
-A wall display with no menus and large type: GPU slots, a tile per node, fleet totals and alerts. It shows one
-display and stays on it — a site setting can never make it alternate views. Every source refreshes together every
-10 seconds; the wall never dims, flashes or reflows for a slow or failed fetch — it holds its last good frame.
+A wall display with no menus and large type: GPU slots, a tile per node, fleet totals and alerts.
 
-What the kiosk shows is a site setting (settings › **Kiosk**, saved with *save as site default*, or
-`noctyx console-set`). The nodes page never shows alerts; **Alerts** / **Backups** at *Detail* make
-`?page=1` / `?page=2` worth visiting (alert summaries with their LLM triage; per-host backup last run / next due / window). Each node tile lists every model it serves with its own
-tok/s, its 30-minute GPU and CPU traces, and the space left on each of its own disks (one row per device, `/` first;
-on a Mac `/` is the data volume; network shares, boot and system volumes, Time Machine snapshots and anything under 5 GB are left out). **Fit** chooses the layout: `scroll` (the default) keeps the type
-full-size and the node grid scrolls inside its own area; `shrink` sizes everything to exactly one screen, down to
-scaling the whole view on very small displays.
+- It shows one display and stays on it. A site setting can never make it alternate views.
+- Every source refreshes together every 10 seconds.
+- The wall never dims, flashes or reflows for a slow or failed fetch. It holds its last good frame.
 
-Any wall browser can choose its view in the URL without touching settings: `/kiosk?page=1` (0 nodes · 1 alerts ·
-2 backups), `?fit=shrink`. `?rotation=1` is the one way to get an alternating wall: it pages through
-nodes → alerts → backups every 20 seconds and always uses `shrink` — one screen per page is the point.
+What the kiosk shows is a site setting. Set it in settings › **Kiosk** and save it with *save as site default*, or
+use `noctyx console-set`.
+
+**The nodes page.** It never shows alerts. Each node tile shows:
+
+- in its header, the node's name and a pill for each model it serves ([model pills](#cluster-cluster));
+- every model it serves, with its own tok/s;
+- its 30-minute GPU and CPU traces;
+- the space left on each of its own disks, one row per device, `/` first. On a Mac `/` is the data volume. Network
+  shares, boot and system volumes, Time Machine snapshots and anything under 5 GB are left out.
+
+**The alerts and backups pages.** Setting **Alerts** or **Backups** to *Detail* makes these pages worth visiting:
+
+| Page | Shows |
+|---|---|
+| `?page=1` | alert summaries with their LLM triage |
+| `?page=2` | per-host backup last run / next due / window |
+
+**Fit** chooses the layout:
+
+- `scroll` (the default) keeps the type full-size, and the node grid scrolls inside its own area.
+- `shrink` sizes everything to exactly one screen, down to scaling the whole view on very small displays.
+
+Any wall browser can choose its view in the URL without touching settings:
+
+- `/kiosk?page=1` pins one page (0 nodes · 1 alerts · 2 backups).
+- `?fit=shrink` sets the fit.
+- `?rotation=1` is the one way to get an alternating wall. It pages through nodes → alerts → backups every 20
+  seconds and always uses `shrink`, so that each page is one screen.
 
 ## About (`/about`)
 
 ![About](../screenshots/about.png)
 
-Shows the version, license (PolyForm Noncommercial 1.0.0), Python and restic versions, this site (head, hosts, slots, recipes,
-backup target, console build), the keyboard keys, documentation links and donation details.
+Shows the version, license (PolyForm Noncommercial 1.0.0), Python and restic versions, this site (head, hosts,
+slots, recipes, backup target, console build), the keyboard keys, documentation links and donation details.
 
 ## Sign-in (`/login`)
 
@@ -237,12 +312,49 @@ looks, never what it measures or does.
 | Setting | Values |
 |---|---|
 | Mode | Light, Dark, System (follows the OS as it changes) |
-| Theme | **Noctyx** (navy and neon cyan), the **Phosphor** family — **Phosphor**, **Aurora** (teal, violet and rose under northern lights), **Outrun** (sunset over a neon grid), **LCD** (a reflective calculator display by day, blue backlight by night: the easiest on the eyes), **P1 Green** (green-phosphor CRT), **P3 Amber** (amber terminal), **Nixie** (neon tubes, green indicator lamps), **Synthwave** (magenta, violet, cyan), **Arctic** (ice blue and frost), **Red Ops** (all red, keeps night vision in a dark room) — each an instrument panel: segmented LED meters, oscilloscope grids behind every trace, LCD numerals with their unlit segments, and one colour per subsystem everywhere — CPU green, GPU blue, memory violet, network cyan, power yellow, temperature amber, LLM magenta; disk and temperature meters run green → amber → red; its two fonts, Michroma and DSEG7, ship with the console under the SIL OFL, so nothing loads from the internet; a CRT overlay on the dark kiosk), **Ember** (charcoal and amber), **Mono** (grayscale), **GitHub** (GitHub Dark/Light Default), **Catppuccin** (Mocha/Latte), **Custom** (nine colours: background, panels, text, muted text, accent, lines, good, warning, bad; the rest is mixed from them, and the mode follows the background) |
+| Theme | one of the themes listed under **Themes** below |
 | Temperature | °F or °C (readings and alert thresholds stay in °C underneath) |
 | Layout | reset panel layout (this browser) |
 
-**Phosphor effects** (settings drawer, Phosphor themes only; kept with the other display settings, so they can
-be a site default or follow your account):
+**Themes:**
+
+| Theme | Look |
+|---|---|
+| **Noctyx** | navy and neon cyan |
+| the **Phosphor** family | instrument-panel themes, described below |
+| **Ember** | charcoal and amber |
+| **Mono** | grayscale |
+| **GitHub** | GitHub Dark/Light Default |
+| **Catppuccin** | Mocha/Latte |
+| **Custom** | nine colours: background, panels, text, muted text, accent, lines, good, warning, bad. The rest is mixed from them, and the mode follows the background |
+
+The Phosphor family is **Phosphor** itself and these themes:
+
+| Theme | Look |
+|---|---|
+| **Aurora** | teal, violet and rose under northern lights |
+| **Outrun** | sunset over a neon grid |
+| **LCD** | a reflective calculator display by day, blue backlight by night: the easiest on the eyes |
+| **P1 Green** | green-phosphor CRT |
+| **P3 Amber** | amber terminal |
+| **Nixie** | neon tubes, green indicator lamps |
+| **Synthwave** | magenta, violet, cyan |
+| **Arctic** | ice blue and frost |
+| **Red Ops** | all red, keeps night vision in a dark room |
+
+Each Phosphor theme is an instrument panel:
+
+- segmented LED meters;
+- oscilloscope grids behind every trace;
+- LCD numerals with their unlit segments;
+- one colour per subsystem everywhere: CPU green, GPU blue, memory violet, network cyan, power yellow, temperature
+  amber, LLM magenta;
+- disk and temperature meters that run green → amber → red;
+- two fonts, Michroma and DSEG7. They ship with the console under the SIL OFL, so nothing loads from the internet;
+- a CRT overlay on the dark kiosk.
+
+**Phosphor effects** (settings drawer, Phosphor themes only). They are kept with the other display settings, so
+they can be a site default or follow your account:
 
 | Effect | Choices | What it is | Cost |
 |---|---|---|---|
@@ -254,9 +366,9 @@ be a site default or follow your account):
 | Beam sweep | off (default), on | a band of light rolling down every 9 s | moves by `transform` on the compositor |
 | Flicker | off (default), on | a barely-there phosphor flicker | `opacity` on the compositor |
 
-Measured over 8 s of an idle page in headless Chrome, all seven effects on (beam and flicker running) cost
-no extra style recalculation or layout, and about 3 ms more main-thread time than none. The moving two stop
-when the system asks for reduced motion.
+The cost was measured over 8 s of an idle page in headless Chrome. With all seven effects on (beam and flicker
+running), the page did no extra style recalculation or layout, and used about 3 ms more main-thread time than with
+none. The two moving effects stop when the system asks for reduced motion.
 
 ![Phosphor, the kiosk](../screenshots/phosphor-kiosk.png)
 
@@ -333,15 +445,20 @@ The console exports its own state for Prometheus, cached for 30 seconds:
 - **per-source health:** `noctyx_source_ok{source=…}`. A failing source drops its own series and never the whole
   scrape.
 
-Every metric Noctyx makes starts with `paths.metric_prefix` (default `noctyx`), in the console's `/metrics`, the
-mirror's, the node collectors' and the alert rules alike; a site that kept older dashboards sets its old prefix.
+Every metric Noctyx makes starts with `paths.metric_prefix` (default `noctyx`). That holds for the console's
+`/metrics`, the mirror's, the node collectors' and the alert rules alike. A site that kept older dashboards sets
+its old prefix.
 
-`sudo noctyx setup metrics` writes this scrape job (named after `prom_job_console`, default `noctyx`, with the
-target port taken from `server.ui_port`) into the Prometheus config it manages, along with the head's own
-exporter, every node's exporter, the LLM servers and the alert rules. `sudo noctyx setup alerting` installs and
-configures Alertmanager on both Linux (systemd) and macOS (launchd) heads, routing alerts to the console webhook and
-any external receivers set in `alerting`. On a Linux head that already runs Prometheus, `setup metrics` prints the
-jobs instead, and `noctyx tool install-alerting` adds this job to `/etc/prometheus/prometheus.yml`:
+Two setup commands wire this up:
+
+- `sudo noctyx setup metrics` writes this scrape job into the Prometheus config it manages. The job is named after
+  `prom_job_console` (default `noctyx`), and its target port comes from `server.ui_port`. The same command writes
+  the jobs for the head's own exporter, every node's exporter and the LLM servers, and the alert rules.
+- `sudo noctyx setup alerting` installs and configures Alertmanager on both Linux (systemd) and macOS (launchd)
+  heads. It routes alerts to the console webhook and to any external receivers set in `alerting`.
+
+On a Linux head that already runs Prometheus, `setup metrics` prints the jobs instead, and
+`noctyx tool install-alerting` adds this job to `/etc/prometheus/prometheus.yml`:
 
 ```yaml
   - job_name: noctyx
@@ -357,7 +474,10 @@ tls` puts it there). `install-alerting`'s target port is fixed at 20996.
 
 ## Config changes
 
-The console re-reads the site config when the file changes (an `init` re-run, `policy-set`, a hand edit): hosts,
-policy and settings apply on the next request, with no restart. The TLS files and the port are read once at start:
-after changing them, restart the console (`sudo systemctl restart <unit_prefix>-console` on Linux,
-`sudo launchctl kickstart -k system/<launchd_prefix>.console` on a Mac).
+The console re-reads the site config when the file changes (an `init` re-run, `policy-set`, a hand edit). Hosts,
+policy and settings apply on the next request, with no restart.
+
+The TLS files and the port are read once at start. After changing them, restart the console:
+
+- on Linux: `sudo systemctl restart <unit_prefix>-console`
+- on a Mac: `sudo launchctl kickstart -k system/<launchd_prefix>.console`

@@ -36,7 +36,7 @@ monitored (Time Machine backs it up).
 
 <p align="center"><img src="docs/screenshots/phosphor-dashboard.png" alt="The Noctyx dashboard in the Phosphor theme: fleet throughput, GPU power, per-node LLM, CPU, memory and network, storage tiers" width="100%"></p>
 
-<p align="center"><img src="docs/assets/noctyx-architecture.svg" alt="Noctyx 0.9.6 architecture: head node, GPU slots and managed nodes, 3-2-1 backup targets and external alerting" width="100%"></p>
+<p align="center"><img src="docs/assets/noctyx-architecture.svg" alt="Noctyx architecture: head node, GPU slots and managed nodes, 3-2-1 backup targets and external alerting" width="100%"></p>
 
 ## New in 0.9.7
 
@@ -49,7 +49,7 @@ monitored (Time Machine backs it up).
 ## New in 0.9.6
 
 - **Declarative `[deploy]` recipe spec v0:** repos shipping `recipe.toml` with a `[deploy]` block (`kind: "spec"`) are discovered automatically and deployed without custom shell glue ([spec](docs/spec/recipe-deploy.md) · [recipes guide](docs/guide/recipes.md)).
-- **Secondary 3-2-1 backup targets:** incremental `restic copy --copy-chunker-params` to S3, Backblaze B2, REST, SFTP, or local/USB targets via `noctyx target-set`, `noctyx copy --target`, `noctyx verify-target`, and **Configuration › Secondary backup targets** ([backups guide](docs/guide/backups.md)).
+- **Secondary 3-2-1 backup targets:** incremental `restic copy --copy-chunker-params` to S3, Backblaze B2, REST, SFTP, or local/USB targets, named under `backup_targets` in the site config and run with `noctyx copy --target` or from **Configuration › Secondary backup targets** ([backups guide](docs/guide/backups.md)).
 - **Atomic write-through HF mirror:** optional `hf_mirror.write_through` streams cache misses directly into the shared mirror store with SHA-256 verification and atomic rename (`X-CM-Mirror: write-through`) ([HF mirror guide](docs/guide/hf-mirror.md)).
 - **External alert routing + macOS Alertmanager:** send alerts to phones, chat, and email (`ntfy`, `Pushover`, `Slack`, `Telegram`, `SMTP`, generic webhooks) via `noctyx alerting-set`, `noctyx setup alerting`, `noctyx alerting-test`, and **Configuration › External alert routing** — now on both Linux (`systemd`) and macOS (`launchd`) heads ([install guide](docs/guide/install.md)).
 - **Debian `.deb` node packager & least-privilege sudoers:** build `noctyx-agent_<ver>_all.deb` with pure Python stdlib (`noctyx build-deb`) and generate scoped `/etc/sudoers.d/noctyx` rules (`noctyx sudoers`) ([install guide](docs/guide/install.md)).

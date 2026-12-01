@@ -1,11 +1,28 @@
 # Hygiene
 
-Hygiene is a housekeeping report for every Linux node. It lists failed and ghost units, stale reboot flags,
-packages that are no longer needed, old kernels, an oversized journal, Docker leftovers, logrotate errors,
-a full root filesystem and services running outdated binaries. Items that cannot break anything are fixed
-on a timer. Items that reclaim space or remove packages wait for a person. Some are report-only. Every
-space item shows how much it would free. This page also covers `noctyx reboot`, which refuses to take a
-host down while anything Noctyx cares about is running there.
+Hygiene is a housekeeping report for every Linux node. It lists:
+
+- failed units, and ghost units (failed units whose unit file no longer exists);
+- stale reboot flags;
+- packages that are no longer needed, and old kernels;
+- an oversized journal;
+- Docker leftovers;
+- logrotate errors;
+- a full root filesystem;
+- services running outdated binaries.
+
+Each item belongs to one of three tiers:
+
+| Tier | What happens |
+|---|---|
+| `auto` | the item cannot break anything, and is fixed on a timer |
+| `manual` | the item reclaims space or removes packages, and waits for a person |
+| `report` | the item is reported only |
+
+Every space item shows how much it would free.
+
+This page also covers `noctyx reboot`, which refuses to take a host down while anything Noctyx cares about is
+running there.
 
 ## Run the report
 
@@ -20,17 +37,17 @@ sudo noctyx hygiene --host gpu-01 --fix journal,docker-images  # specific item i
 - The head node runs `noctyx-agent hygiene [--fix …]` on each host over ssh. That covers every enabled
   host with an address except macOS hosts.
 - The checks are Linux ones (systemd, apt, dpkg, the kernel packages, the journal, Docker). Macs are not
-  checked, and neither is a macOS head itself; a macOS head still runs the report for its Linux nodes, from
-  the launchd daemon `dev.noctyx.hygiene` (06:45 daily) instead of `noctyx-hygiene.timer`. Naming a Mac with
-  `--host` is refused.
+  checked, and neither is a macOS head itself. Naming a Mac with `--host` is refused.
+- A macOS head still runs the report for its Linux nodes. It does so from the launchd daemon
+  `dev.noctyx.hygiene` (06:45 daily) instead of `noctyx-hygiene.timer`.
 - The agent takes its one-job-per-host lock, so hygiene never runs at the same time as a backup on
   that host.
 - `noctyx hygiene` runs as a detached job. Use `--foreground` or `--no-follow` as needed (see
   [Backups › Detached jobs](backups.md#detached-jobs-and-follow)).
-- The result is written to `/var/lib/noctyx-console/hygiene.json`, which the console reads, and one
-  `hygiene` audit line is written per host.
-- `noctyx-hygiene.timer` runs `hygiene --fix auto` every day at 06:45: the `auto` tier, and the items in the
-  site's `hygiene.auto` ([below](#what-the-daily-run-fixes)).
+- The result is written to `/var/lib/noctyx-console/hygiene.json`, which the console reads. One `hygiene`
+  audit line is written per host.
+- `noctyx-hygiene.timer` runs `hygiene --fix auto` every day at 06:45. That fixes the `auto` tier, and the
+  items in the site's `hygiene.auto` ([below](#what-the-daily-run-fixes)).
 
 Sample output of `--fix auto`:
 
@@ -66,7 +83,7 @@ tier.
 | `root-space` | warning | report | `/` is 85 % full or more | none |
 | `needrestart` | info | report | `needrestart` lists services on outdated binaries. Noctyx's own units, vllm, docker, containerd and ssh are left out of the list | none |
 
-Severity is `info` or `warning`. An item without a tier is report-only: no command fixes it.
+Severity is `info` or `warning`. A `report` item has no fix tier: no command fixes it.
 
 ### How the freed bytes are worked out
 
@@ -109,11 +126,14 @@ sudo noctyx hygiene-set --json '{"auto": ["journal", "docker-images"]}'
 sudo noctyx hygiene-set --json '{"auto": []}'        # the auto tier only again
 ```
 
-It writes `"hygiene": {"auto": [...]}` into the site config. The list takes `journal`, `docker-images`,
-`apt-autoremove` and `old-kernels`: each removes only what is no longer used or can be had again. Exited
-containers and failed units cannot be listed, because somebody may mean to start an exited container again;
-they stay a person's click. Nodes need the agent that knows the split docker items and tier lists: `noctyx
-versions` shows a stale agent as behind, and `noctyx install-agent --host NAME` updates it.
+The command writes `"hygiene": {"auto": [...]}` into the site config.
+
+- The list takes `journal`, `docker-images`, `apt-autoremove` and `old-kernels`. Each removes only what is no
+  longer used or can be had again.
+- Exited containers and failed units cannot be listed, because somebody may mean to start an exited container
+  again. They stay a person's click.
+- Nodes need the agent that knows the split docker items and tier lists. `noctyx versions` shows a stale agent
+  as behind, and `noctyx install-agent --host NAME` updates it.
 
 ## Reboot safely
 
@@ -133,18 +153,23 @@ The reboot is **refused** (exit 2, audited as `reboot-refused`) while any of the
 
 For the head node, any other running Noctyx job is also a blocker, because the reboot would kill it.
 
-The plan's **impact** lists what goes down with the host: the LLM servers it serves, a tensor-parallel
-worker or head that stops with it, and the console's assistant if it points there. For the head node it
-adds the console, Prometheus and Alertmanager, and that scheduled backups pause until the first tick after
-boot.
+The plan's **impact** lists what goes down with the host:
 
-After a confirmed reboot of a **remote** host:
+- the LLM servers it serves;
+- a tensor-parallel worker or head that stops with it (the other machine of a pair that serves one model
+  together);
+- the console's assistant, if it points there.
 
-- `systemctl reboot` is scheduled 10 s out.
-- The command waits for a new `boot_id`, for up to 25 minutes.
-- Discovery is rerun until every model that was serving is serving again, for up to 10 minutes.
-- A hygiene rescan runs, and one `reboot` audit line is written. The exit code is 1 if a model did not
-  come back.
+For the head node, the impact adds the console, Prometheus and Alertmanager. It also says that scheduled
+backups pause until the first tick after boot.
+
+After a confirmed reboot of a **remote** host, the command works through these steps:
+
+1. It schedules `systemctl reboot` 10 s out.
+2. It waits for a new `boot_id`, for up to 25 minutes.
+3. It reruns discovery until every model that was serving is serving again, for up to 10 minutes.
+4. It runs a hygiene rescan and writes one `reboot` audit line. The exit code is 1 if a model did not
+   come back.
 
 The **head node** cannot watch itself reboot. The reboot is scheduled 20 s out, and a pending record is
 left in `/var/lib/noctyx-console/reboots/`. When the console starts on the new boot, it runs

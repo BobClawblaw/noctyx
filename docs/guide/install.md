@@ -1,11 +1,18 @@
 # Installing Noctyx
 
-This page takes a new site from nothing to a verified head node. The head runs the orchestrator, the console, the
-directory service, the Hugging Face mirror, the repository endpoint and the timers. It runs on **Linux** (systemd)
-or **macOS** (launchd); which one is decided by the machine you install it on, and the same commands work on both.
-`noctyx init` writes the site config by asking questions, `noctyx setup all` sets the head up step by step, and
-`noctyx setup verify` proves it works end to end. If you only want to look around first, run the
-[demo](#demo-mode): it needs no configuration and changes nothing.
+This page takes a new site from nothing to a verified head node. The head node (the head, for short) is the one
+machine that runs Noctyx's services: the orchestrator, the console, the directory service, the Hugging Face mirror,
+the repository endpoint and the timers. A node is a Linux machine the head backs up. Backups are restic snapshots,
+and each node sends them to its repository through the repository endpoint (a rest-server).
+
+The head runs on **Linux** (systemd) or **macOS** (launchd). The machine you install on decides which, and the same
+commands work on both. You run three commands:
+
+1. `noctyx init` writes the site config by asking questions.
+2. `noctyx setup all` sets the head up step by step.
+3. `noctyx setup verify` proves it works end to end.
+
+If you only want to look around first, run the [demo](#demo-mode). It needs no configuration and changes nothing.
 
 Related pages: [site config reference](site-config.md) · [accounts](accounts.md) · [console tour](console.md) ·
 [upgrading](upgrade.md) · [troubleshooting](troubleshooting.md).
@@ -18,8 +25,9 @@ Related pages: [site config reference](site-config.md) · [accounts](accounts.md
 | Backed-up node (the agent, restic snapshots) | yes | **no**: a Mac is monitored only |
 | Monitored machine (facts, metrics, LLM servers) | yes | yes |
 
-Noctyx backs up **Linux** machines only. A Mac has Time Machine; Noctyx never installs the agent on one. It reports a
-Mac's status instead: vitals, GPU, LLM servers and, for a Mac head, its Time Machine destination and last backup.
+Noctyx backs up **Linux** machines only. A Mac has Time Machine, so Noctyx never installs the agent on one. It
+reports a Mac's status instead: vitals, GPU, LLM servers and, for a Mac head, its Time Machine destination and last
+backup.
 
 ## Requirements
 
@@ -34,21 +42,22 @@ Mac's status instead: vitals, GPU, LLM servers and, for a Mac head, its Time Mac
 | restic, rest-server | `noctyx setup tools` installs them | `noctyx setup tools` installs them |
 | Storage for the repositories | a local disk, or a NAS share over NFS or SMB | the same |
 
-restic (0.19.1) and rest-server (0.14.0) no longer need installing by hand: `noctyx setup tools` downloads the
-pinned releases for this machine into `/usr/local/bin` and refuses any download whose SHA-256 does not match the
-sum pinned in [`components.py`](../../src/noctyx/components.py).
+You do not install restic (0.19.1) and rest-server (0.14.0) by hand. `noctyx setup tools` downloads the pinned
+releases for this machine into `/usr/local/bin`. It refuses any download whose SHA-256 does not match the sum pinned
+in [`components.py`](../../src/noctyx/components.py).
 
 **Nodes** (Linux machines that are backed up):
 
-- reachable over ssh as `server.ssh.user` (or the host's `ssh_user`) with the head's root key, and passwordless
-  `sudo -n` there
-- Debian/Ubuntu style: `install-agent` installs restic with `apt-get` if it is missing and trusts the CA with
-  `update-ca-certificates`
-- systemd and `curl`. Before every backup the orchestrator measures the path with curl.
+- The head reaches the node over ssh as `server.ssh.user` (or the host's `ssh_user`) with the head's root key, and
+  that user has passwordless `sudo -n` there.
+- The node is Debian/Ubuntu style: `install-agent` installs restic with `apt-get` if it is missing and trusts the CA
+  with `update-ca-certificates`.
+- The node has systemd and `curl`. Before every backup the orchestrator measures the path with curl.
 
 ## 1. Install the package
 
-From a checkout, into its own virtual environment. The services run the Python interpreter that ran the setup.
+Install from a checkout into its own virtual environment. The services run the Python interpreter that ran the
+setup.
 
 ```bash
 git clone https://github.com/BobClawblaw/noctyx.git /opt/noctyx-src
@@ -71,15 +80,19 @@ sudo noctyx init
 ```
 
 `init` writes the site config (`NOCTYX_CONFIG`, default `/etc/noctyx/site.json`) from a few questions with
-defaults. Enter takes the `[default]`. It asks, in this order:
+defaults. Press Enter to take the `[default]`. It asks, in this order:
 
-1. **The assistant**, first, so it can help with everything after it. `init` looks for OpenAI-compatible servers
-   (vLLM, SGLang, llama.cpp, MTPLX, TensorFold, Ollama, LM Studio) on the usual ports of this machine, its LAN address
-   and any machines you name, lists what answers, and tests the one you pick with a short completion. An API key
-   is asked for (hidden) and stored 0600 in the `llm_keys` directory. From then on, answering **`?`** to any
-   question asks the assistant about it, with this machine's facts. `none` skips it: setup works without one.
-2. **This machine**: its short name and LAN address (detected; use the wired address, nodes reach the head on it
-   and its certificate names it) and the console port (checked free).
+1. **The assistant**, an LLM that helps with the rest of the install. It comes first so it can help with
+   everything after it.
+   - `init` looks for OpenAI-compatible servers (vLLM, SGLang, llama.cpp, MTPLX, TensorFold, Ollama, LM Studio). It
+     looks on the usual ports of this machine, its LAN address and any machines you name.
+   - It lists what answers, and tests the one you pick with a short completion.
+   - It asks for an API key (hidden) and stores it 0600 in the `llm_keys` directory.
+   - From then on, answering **`?`** to any question asks the assistant about it, with this machine's facts.
+   - `none` skips the assistant: setup works without one.
+2. **This machine**: its short name, its LAN address and the console port.
+   - The address is detected. Use the wired address: nodes reach the head on it and its certificate names it.
+   - `init` checks that the console port is free.
 3. **Storage**: where the repositories and the model mirror live.
 
    | Choice | You give | Defaults |
@@ -89,17 +102,19 @@ defaults. Enter takes the `[default]`. It asks, in this order:
    | `smb` | NAS address, share (and folder), NAS user, mount point, a folder on the share | the same mount points |
 
    Repositories go in `<base>/repos` and the mirror in `<base>/hf-mirror`. For NFS, `init` shows the NAS's exports
-   (`showmount -e`) and records the uid in `server.repo_owner_uid`: an NFS share checks the writer's uid, so match
+   (`showmount -e`) and records the uid in `server.repo_owner_uid`. An NFS share checks the writer's uid, so match
    the NAS user that owns the folder.
 4. **Machines**: what Noctyx backs up.
-   - a **Mac head** is monitored, not backed up; `init` names its Time Machine destination if it has one
-   - a **Linux head** can back itself up (asked; the head holds the keys and the site config)
-   - **Linux nodes**, one per line as `NAME ADDRESS`. Each gets its own repository. If root's ssh key
-     (`server.ssh.key`) is missing, `init` makes one and prints the line to add to each node's `authorized_keys`,
-     for the user the head logs in as (it needs passwordless sudo there).
-   - two profiles: `system` (`/`, nightly 01:00–07:00) and `config` (`/etc` and `/usr/local/etc`, a quick first
-     backup)
-5. **The console**: sign-in on or off, and the first admin account (password asked twice, 10+ characters).
+   - A **Mac head** is monitored, not backed up. `init` names its Time Machine destination if it has one.
+   - A **Linux head** can back itself up. `init` asks, because the head holds the keys and the site config.
+   - **Linux nodes**, one per line as `NAME ADDRESS`. Each gets its own repository.
+   - If root's ssh key (`server.ssh.key`) is missing, `init` makes one. It prints the line to add to each node's
+     `authorized_keys`, for the user the head logs in as. That user needs passwordless sudo there.
+   - `init` sets up two profiles. A profile is a named set of paths to back up:
+     - `system`: `/`, nightly 01:00–07:00
+     - `config`: `/etc` and `/usr/local/etc`, a quick first backup
+5. **The console**: sign-in on or off, and the first admin account. `init` asks for the password twice; it must
+   have 10+ characters.
 
 At the end `init` prints the next commands and offers to run `noctyx setup all`.
 
@@ -109,37 +124,55 @@ At the end `init` prints the next commands and offers to run `noctyx setup all`.
 sudo noctyx init --web            # --port N for another port than 20992
 ```
 
-The same setup as a web page, with the assistant beside every step. `init --web` prints a one-time link
-(`https://<this machine>:20992/?t=…`). Opening it sets a cookie in that browser, and only that browser gets in.
-The page uses the site's certificate once `setup tls` has made one, else a self-signed certificate made for this
-run, so the browser warns once. **Finish** spends the link and stops the page; the console takes over.
+This is the same setup as a web page, with the assistant beside every step.
 
-1. **The assistant** first, in a form: the page looks for LLM servers (as `init` does), you pick one or type a
-   URL, and it is tested and saved. The assistant must support OpenAI tool calls (vLLM, SGLang, llama.cpp,
+- `init --web` prints a one-time link (`https://<this machine>:20992/?t=…`). Opening it sets a cookie in that
+  browser, and only that browser gets in.
+- The page uses the site's certificate once `setup tls` has made one. Before that it uses a self-signed
+  certificate made for this run, so the browser warns once.
+- **Finish** spends the link and stops the page. The console takes over.
+
+The page works like this:
+
+1. **The assistant** first, in a form. The page looks for LLM servers (as `init` does). You pick one or type a
+   URL, and the page tests and saves it. The assistant must support OpenAI tool calls (vLLM, SGLang, llama.cpp,
    TensorFold and Ollama do, with a model that was trained for them).
-2. **Then you talk to it.** It looks before it proposes: it reads the site config, scans this machine's `/24` for
-   machines with SSH or a node_exporter, probes a machine (SSH login with the head's key, arch, OS, passwordless
-   sudo), lists a NAS's NFS exports and reads this guide. Those run as soon as it asks.
+2. **Then you talk to it.** It looks before it proposes, and these lookups run as soon as it asks:
+   - it reads the site config
+   - it scans this machine's `/24` for machines with SSH or a node_exporter
+   - it probes a machine (SSH login with the head's key, arch, OS, passwordless sudo)
+   - it lists a NAS's NFS exports
+   - it reads this guide
 3. **Every change is a proposal**: setting up the head, the storage, sign-in, adding a machine, running a
-   `noctyx setup` step, installing the agent or a node's metrics. A proposal shows its values and the
-   assistant's reason. You can change any value, then approve or reject it. Only an approved proposal runs, and
-   it runs the same code as `noctyx init` and `noctyx setup`. Setup steps and installs run as jobs whose output
-   shows live; when one fails, the assistant reads the output and says what to fix.
+   `noctyx setup` step, installing the agent or a node's metrics.
+   - A proposal shows its values and the assistant's reason. You can change any value, then approve or reject it.
+   - Only an approved proposal runs, and it runs the same code as `noctyx init` and `noctyx setup`.
+   - Setup steps and installs run as jobs whose output shows live. When one fails, the assistant reads the output
+     and says what to fix.
 4. **Passwords never reach the LLM.** The first admin's password and an SMB share's password (Linux heads) go into
-   forms in the side panel. Escrow's passphrase is typed in a terminal: `sudo noctyx setup escrow`.
+   forms in the side panel. You type escrow's passphrase in a terminal: `sudo noctyx setup escrow`.
 
-The side panel shows where the site stands (assistant, head, storage, sign-in, the head's setup steps, the
-machines), the head's public key with the exact line to authorise it on a node, and a **by hand** form for each
-change, for when you would rather not ask. A Mac added as a machine is monitored, never backed up; its metrics
-are installed over SSH from the head (it needs Homebrew).
+The side panel shows:
 
-The assistant only reaches what its tools reach: no shell, nothing outside this list, and every argument is
-checked (names, addresses, paths, ports) before it touches anything.
+- where the site stands (assistant, head, storage, sign-in, the head's setup steps, the machines)
+- the head's public key, with the exact line to authorise it on a node
+- a **by hand** form for each change, for when you would rather not ask
+
+A Mac added as a machine is monitored, never backed up. Its metrics are installed over SSH from the head (it needs
+Homebrew).
+
+The assistant only reaches what its tools reach: no shell, and nothing outside this list. Every argument (names,
+addresses, paths, ports) is checked before it touches anything.
 
 **Re-running `init`** edits the existing config: its values are the defaults. A site that is already set up keeps
-its storage (spindles, `repo_root`, the mirror store), every repository, every host entry as it is, its assistant
-and its sign-in setting, unless you change them in the answers. New nodes are only added. `init --assistant-only`
-sets up just the LLM link, and works before there is a config.
+the following, unless you change them in the answers:
+
+- its storage (spindles, `repo_root`, the mirror store); a spindle is one storage target
+- every repository
+- every host entry as it is
+- its assistant and its sign-in setting
+
+New nodes are only added. `init --assistant-only` sets up just the LLM link, and works before there is a config.
 
 **Without questions** (scripts, ssh): `init --yes` takes the flags, then the detected values and defaults.
 
@@ -164,9 +197,9 @@ describes every key, for anything `init` does not ask.
 
 ### The config file's mode
 
-`setup owner` makes the config `0640 root:<repo_owner>`: the directory service runs as the repository owner and
-reads it. It holds no secrets (keys, logins and the CA key live apart, root-only). Do not make it 0600: the
-directory service then cannot start. Re-running `init` keeps the file's owner and mode.
+`setup owner` makes the config `0640 root:<repo_owner>`, because the directory service runs as the repository
+owner and reads it. The config holds no secrets: keys, logins and the CA key live apart, root-only. Do not make it
+0600, or the directory service cannot start. Re-running `init` keeps the file's owner and mode.
 
 ## 3. Set up the head: `noctyx setup`
 
@@ -191,39 +224,66 @@ sudo noctyx setup <step>       # one step
 next: sudo noctyx setup escrow      (or every remaining step: sudo noctyx setup all)
 ```
 
-Every step can be re-run: it keeps what exists. `setup all` skips the steps that are already done (to re-run one
-on purpose: `sudo noctyx setup <step>`). `escrow` asks for a passphrase, so `setup all` skips it outside a
-terminal; run it yourself.
+- You can re-run every step: it keeps what exists.
+- `setup all` skips the steps that are already done. To re-run one on purpose: `sudo noctyx setup <step>`.
+- `escrow` asks for a passphrase, so `setup all` skips it outside a terminal. Run it yourself.
 
 ### What each step does
 
+Names in angle brackets, such as `<etc>` and `<repo_keys>`, are the site's paths. `noctyx paths` prints them.
+
 | Step | Linux | macOS |
 |---|---|---|
-| `tools` | restic and rest-server, pinned and checked, into `/usr/local/bin`; checks `openssl`, `htpasswd`, `ssh`, `curl`. An existing binary is kept (`--force` replaces it). | the same, Darwin builds |
-| `owner` | the system user `repo_owner` (`useradd --system`); `<etc>` (0750, group `repo_owner`), `<repo_keys>` and `<repo_creds>` (0700), `<state>`, the log and state directories; the config 0640 | the same user made with `dscl`: hidden, no login shell, uid below 500 unless `server.repo_owner_uid` pins it |
-| `mount` | mounts each spindle that names a `share` (NFS: `mount -t nfs`; SMB: `mount -t cifs` with a 0600 credentials file, the password asked once) and prints its `/etc/fstab` line; creates `repo_root` and the mirror store, owned by `repo_owner`, and checks that user can write them | NFS with `resvport`; SMB with `mount_smbfs`, mounted **as** `repo_owner` (smbfs files belong to whoever mounted the share), which asks the password itself |
-| `tls` | a 10-year CA and the head's certificate (825 days), with key identifiers; the CA goes into the system trust store (`update-ca-certificates`) | the same; the CA is **not** put in the System keychain (see [macOS](#macos-specifics)) |
-| `repos` | per repository: its key, its endpoint login, a bcrypt `htpasswd` line, and `restic init` as `repo_owner` | the same |
-| `endpoint` | rest-server on the head as `repo_owner` (`<unit_prefix>-rest-server.service`), `--private-repos --append-only`; with the endpoint on the NAS, `noctyx nas-rest deploy` instead | the same, as a launchd daemon |
-| `units` | the head's services and timers ([below](#the-heads-services)) | the same, as launchd daemons |
-| `metrics` | Prometheus and the head's own exporter ([below](#metrics-noctyx-setup-metrics)) | the same |
+| `tools` | Installs restic and rest-server, pinned and checked, into `/usr/local/bin`. Checks `openssl`, `htpasswd`, `ssh`, `curl`. An existing binary is kept (`--force` replaces it). | the same, Darwin builds |
+| `owner` | Creates the system user `repo_owner` (`useradd --system`) and the directories it needs, and sets the config's mode. Details below. | the same user made with `dscl`: hidden, no login shell, uid below 500 unless `server.repo_owner_uid` pins it |
+| `mount` | Mounts each spindle that names a `share`, then creates `repo_root` and the mirror store. Details below. | NFS with `resvport`; SMB with `mount_smbfs`. Details below. |
+| `tls` | Makes a 10-year CA and the head's certificate (825 days), with key identifiers. The CA goes into the system trust store (`update-ca-certificates`). | the same; the CA is **not** put in the System keychain (see [macOS](#macos-specifics)) |
+| `repos` | Per repository: its key, its endpoint login, a bcrypt `htpasswd` line, and `restic init` as `repo_owner`. | the same |
+| `endpoint` | Runs rest-server on the head as `repo_owner` (`<unit_prefix>-rest-server.service`), `--private-repos --append-only`. With the endpoint on the NAS, `noctyx nas-rest deploy` instead. | the same, as a launchd daemon |
+| `units` | Installs the head's services and timers ([below](#the-heads-services)). | the same, as launchd daemons |
+| `metrics` | Installs Prometheus and the head's own exporter ([below](#metrics-noctyx-setup-metrics)). | the same |
 | `privacy` | (nothing to do) | Full Disk Access for the daemons that read the repositories ([below](#full-disk-access-noctyx-setup-privacy)) |
-| `escrow` | an encrypted bundle of every key, login, the TLS material, htpasswd and the site config (AES-256, PBKDF2 200 000 rounds) in `<etc>/escrow/`; the passphrase is asked twice and stored nowhere | the same |
+| `escrow` | Writes an encrypted bundle of the keys to `<etc>/escrow/`. Details below. | the same |
 
-`setup tls`: the certificate names `server.address`, `server.hostname`, `localhost` and `127.0.0.1`, plus anything
-in `server.tls.san` (e.g. `["DNS:head-01.lan"]`). Re-running renews a certificate with under 30 days left, or one
-made before Noctyx added key identifiers (Python 3.13 and later verify certificates strictly and refuse a chain
-without them), and **keeps the CA**. `--force` replaces the CA, and then every node must be re-installed.
+`setup owner` creates, besides the user:
 
-`setup escrow`: **without the keys every backup is unreadable.** Keep the bundle off this machine and off the NAS,
-and check it opens somewhere else:
-`openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in noctyx-keys-<date>.tar.gz.enc | tar tz`. The checklist flags
-keys made after the newest bundle.
+- `<etc>` (0750, group `repo_owner`)
+- `<repo_keys>` and `<repo_creds>` (0700)
+- `<state>`, the log and state directories
+- the config's mode, 0640
+
+`setup mount` works on each spindle (storage target) that names a `share`:
+
+- **Linux, NFS:** `mount -t nfs`.
+- **Linux, SMB:** `mount -t cifs` with a 0600 credentials file. The password is asked once.
+- **Linux:** it prints the share's `/etc/fstab` line.
+- **macOS, NFS:** mounted with `resvport`.
+- **macOS, SMB:** `mount_smbfs`, mounted **as** `repo_owner`, because smbfs files belong to whoever mounted the
+  share. `mount_smbfs` asks the password itself.
+- It then creates `repo_root` and the mirror store, owned by `repo_owner`, and checks that user can write them.
+
+`setup tls`:
+
+- The certificate names `server.address`, `server.hostname`, `localhost` and `127.0.0.1`, plus anything in
+  `server.tls.san` (e.g. `["DNS:head-01.lan"]`).
+- Re-running renews a certificate with under 30 days left, or one made before Noctyx added key identifiers.
+  Python 3.13 and later verify certificates strictly and refuse a chain without them.
+- Re-running **keeps the CA**. `--force` replaces the CA, and then you must re-install every node.
+
+`setup escrow`: **without the keys every backup is unreadable.**
+
+- The bundle holds every key, login, the TLS material, htpasswd and the site config. It is encrypted (AES-256,
+  PBKDF2 200 000 rounds) and written to `<etc>/escrow/`.
+- The passphrase is asked twice and stored nowhere.
+- Keep the bundle off this machine and off the NAS.
+- Check it opens somewhere else:
+  `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in noctyx-keys-<date>.tar.gz.enc | tar tz`.
+- The checklist flags keys made after the newest bundle.
 
 ### When a step fails: the assistant
 
-A step that fails prints the error, then asks the site's assistant what went wrong, with the error, this machine's
-platform and service manager, and this install guide, and prints its answer:
+A step that fails prints the error, then asks the site's assistant what went wrong. The assistant gets the error,
+this machine's platform and service manager, and this install guide. The step prints its answer:
 
 ```text
   ✗ endpoint: noctyx-rest-server.service: endpoint https://192.0.2.10:20998 DOWN
@@ -232,26 +292,30 @@ platform and service manager, and this install guide, and prints its answer:
   └ (NOCTYX_NO_ASSIST=1 turns this off)
 ```
 
-`noctyx ask "QUESTION"` asks it anything about the install; pipe a log in with `… | noctyx ask`.
+`noctyx ask "QUESTION"` asks it anything about the install. Pipe a log in with `… | noctyx ask`.
 
 ### The endpoint on the NAS
 
-When `server.rest_host` is set and differs from `server.address`, the endpoint runs on the NAS instead.
-Set `server.nas_ssh.repo_root` to the NAS's own path to the same directory as `repo_root`
-(e.g. `/volume1/backups/noctyx`), install the rest-server build for the NAS's CPU at
-`/usr/local/bin/rest-server` on the head, then:
+When `server.rest_host` is set and differs from `server.address`, the endpoint runs on the NAS instead. To set
+that up:
+
+1. Set `server.nas_ssh.repo_root` to the NAS's own path to the same directory as `repo_root`
+   (e.g. `/volume1/backups/noctyx`).
+2. Install the rest-server build for the NAS's CPU at `/usr/local/bin/rest-server` on the head.
+3. Deploy it:
 
 ```bash
 sudo noctyx nas-rest deploy    # a certificate for the NAS from the CA, the binary, run.sh, htpasswd -> ~/<nas_ssh.dir>
 sudo noctyx nas-rest status    # start | stop | restart | status
 ```
 
-`setup endpoint` runs `nas-rest deploy` itself when the endpoint is on the NAS. Every `tick` and every backup checks
-the endpoint and restarts it over ssh if it is down, so it comes back after a NAS reboot without a boot task.
+`setup endpoint` runs `nas-rest deploy` itself when the endpoint is on the NAS. Every `tick` (the scheduler run)
+and every backup checks the endpoint and restarts it over ssh if it is down. So it comes back after a NAS reboot
+without a boot task.
 
 ### The head's services
 
-`setup units` (or `noctyx install-head --apply`) installs them; `noctyx install-head` alone prints what it would
+`setup units` (or `noctyx install-head --apply`) installs them. `noctyx install-head` alone prints what it would
 write: systemd units on Linux, the launchd property lists made from the same units on macOS.
 
 | Service (prefix `noctyx`) | What it runs |
@@ -264,10 +328,13 @@ write: systemd units on Linux, the launchd property lists made from the same uni
 | `hygiene` | 06:45 daily: `hygiene --fix auto` (the auto tier, and the site's [`hygiene.auto`](hygiene.md#what-the-daily-run-fixes) items) |
 | `retention` | 08:00 on the 1st of each month: `prune --apply`, gated by `restic check` |
 
-On Linux they are `/etc/systemd/system/<unit_prefix>-<name>.service` (and `.timer`); on macOS
-`/Library/LaunchDaemons/<launchd_prefix>.<name>.plist`, e.g. `dev.noctyx.console`. A re-run restarts nothing
-whose definition did not change. The console's sign-in setting comes from `server.console_auth`, see
-[accounts](accounts.md).
+Where they are installed:
+
+- **Linux:** `/etc/systemd/system/<unit_prefix>-<name>.service` (and `.timer`)
+- **macOS:** `/Library/LaunchDaemons/<launchd_prefix>.<name>.plist`, e.g. `dev.noctyx.console`
+
+A re-run restarts nothing whose definition did not change. The console's sign-in setting comes from
+`server.console_auth`, see [accounts](accounts.md).
 
 To change the console port, set `server.ui_port` (default `20996`) and run `setup units` again. The
 `NOCTYX_CONSOLE_PORT` environment variable overrides it for a one-off run.
@@ -284,13 +351,21 @@ The console's live numbers (temperatures, power, tokens/s, sparklines) come from
 | the textfile collector, every 15 s, as root | GPU, power and LLM-server numbers: `node-textfile.sh` (NVIDIA, Docker) on Linux, `mac-textfile.sh` (powermetrics) on macOS |
 | LLM discovery, every 5 min | finds LLM servers and keeps the node-exporter targets file current |
 
-The generated `prometheus.yml` scrapes the console, the head's exporter, every node's exporter (targets in
-`paths.prom_node_targets`, TLS and basic auth with `/etc/prometheus/node-exporter.pass`) and the LLM servers, and
-loads Noctyx's alert rules. It starts with `# managed by noctyx setup metrics`; `setup metrics` refuses to overwrite
-a `prometheus.yml` that is not its own unless `--force`. A head that **already runs a Prometheus** keeps it:
-`setup metrics` prints the scrape jobs to add to it instead. On Apple silicon, `brew install macmon` adds CPU and
-GPU temperatures (powermetrics has none). Re-runs restart nothing unless something changed; `--force` re-downloads
-the binaries.
+The generated `prometheus.yml` loads Noctyx's alert rules and scrapes:
+
+- the console
+- the head's exporter
+- every node's exporter (targets in `paths.prom_node_targets`, TLS and basic auth with
+  `/etc/prometheus/node-exporter.pass`)
+- the LLM servers
+
+Things to know:
+
+- The file starts with `# managed by noctyx setup metrics`. `setup metrics` refuses to overwrite a `prometheus.yml`
+  that is not its own unless `--force`.
+- A head that **already runs a Prometheus** keeps it: `setup metrics` prints the scrape jobs to add to it instead.
+- On Apple silicon, `brew install macmon` adds CPU and GPU temperatures (powermetrics has none).
+- Re-runs restart nothing unless something changed. `--force` re-downloads the binaries.
 
 ## 4. Verify: `noctyx setup verify`
 
@@ -312,13 +387,17 @@ sudo noctyx setup verify --no-canary # the checks only
 | hosts | each node reachable with the agent installed; a Mac head's Time Machine (a destination, a backup in the last two days) |
 | round trip | 1 MiB of random data backed up through the endpoint, restored, compared byte for byte, then the snapshot forgotten on the head |
 
-`✓` passes, `✗` fails, `!` is a warning (the assistant, escrow, Time Machine, LLM scrapes). With failures,
+`✓` passes, `✗` fails, and `!` is a warning (the assistant, escrow, Time Machine, LLM scrapes). With failures,
 `verify` exits 1 and asks the assistant about them.
 
 ## 5. Add the nodes
 
-Nodes are Linux machines. Authorise the head's root key (`server.ssh.key`) for `server.ssh.user` on each node and
-give that user passwordless sudo (`init` printed the line). Then:
+Nodes are Linux machines. On each node:
+
+1. Authorise the head's root key (`server.ssh.key`) for `server.ssh.user` (`init` printed the line).
+2. Give that user passwordless sudo.
+
+Then, on the head:
 
 ```bash
 sudo noctyx install-agent --host gpu-01            # one node
@@ -327,8 +406,9 @@ sudo noctyx install-agent --host gpu-01 --profile config
 ```
 
 `install-agent` skips a macOS host: Macs are monitored, never backed up. A host entry with `"local": true` (the
-head itself) is installed with the same commands run locally, without ssh to its own address. For each node,
-`install-agent`:
+head itself) is installed with the same commands run locally, without ssh to its own address.
+
+For each node, `install-agent`:
 
 1. installs restic if it is missing
 2. installs the agent (`agent_bin`, default `/usr/local/bin/noctyx-agent`)
@@ -357,12 +437,13 @@ sudo noctyx backup --host gpu-01 --profile config
 sudo noctyx snapshots --host gpu-01
 ```
 
-`backup` runs as a detached job (a transient systemd unit on Linux; its own session with a pid file next to its log
-on macOS) and the command follows its log, so stopping the command does not stop the job. Add `--foreground` to run
-it in-process, or `--no-follow` to start it and return. A backup refuses to start if the probe fails or measures
-below `network.min_throughput_mbit` (default 40); `--force-low-net` overrides this. After the first backup,
-`noctyx tick --dry-run` shows what the schedule will run next, and `noctyx setup verify` runs every check with the
-node included.
+- `backup` runs as a detached job: a transient systemd unit on Linux, its own session with a pid file next to its
+  log on macOS. The command follows the job's log, so stopping the command does not stop the job.
+- Add `--foreground` to run it in-process, or `--no-follow` to start it and return.
+- A backup refuses to start if the probe fails or measures below `network.min_throughput_mbit` (default 40).
+  `--force-low-net` overrides this.
+- After the first backup, `noctyx tick --dry-run` shows what the schedule will run next, and `noctyx setup verify`
+  runs every check with the node included.
 
 ## 7. Keep it current: `noctyx versions`
 
@@ -382,17 +463,26 @@ to upgrade (apt takes what the distro carries, which can lag the upstream releas
   gpu-01       node_exporter  sudo apt-get install --only-upgrade prometheus-node-exporter   (on gpu-01)
 ```
 
-For every critical component on every machine (Noctyx itself, restic, rest-server, Prometheus, node_exporter and
-the agent, which is compared by hash with the one this Noctyx would install) it shows the installed version,
-Noctyx's pin, the latest upstream release, where the binary came from, and the command that upgrades it on that
-machine. Noctyx's pin applies to what Noctyx installed itself in `/usr/local/bin`; a binary apt or Homebrew manages
-is compared with upstream and upgraded by its package manager. A Mac runs nothing Noctyx installs, so it has no
-rows.
+`noctyx versions` covers every critical component on every machine: Noctyx itself, restic, rest-server,
+Prometheus, node_exporter and the agent. The agent is compared by hash with the one this Noctyx would install. For
+each component it shows:
 
-The nightly run refreshes it. The console exports `noctyx_component_behind` and
-`noctyx_component_upgrade_available` per host and component (with the upgrade command as a label), the alert rules
-`ComponentBehind`, `ComponentUpgradeAvailable` and `VersionsUnknown` (not checked for three days) notify on them,
-and each machine report has a **Components** table.
+- the installed version
+- Noctyx's pin (the version Noctyx installs)
+- the latest upstream release
+- where the binary came from
+- the command that upgrades it on that machine
+
+Noctyx's pin applies to what Noctyx installed itself in `/usr/local/bin`. A binary that apt or Homebrew manages is
+compared with upstream and upgraded by its package manager. A Mac runs nothing Noctyx installs, so it has no rows.
+
+The nightly run refreshes these versions. You see them in three places:
+
+- The console exports `noctyx_component_behind` and `noctyx_component_upgrade_available` per host and component
+  (with the upgrade command as a label).
+- The alert rules `ComponentBehind`, `ComponentUpgradeAvailable` and `VersionsUnknown` (not checked for three
+  days) notify on them.
+- Each machine report has a **Components** table.
 
 ## macOS specifics
 
@@ -407,10 +497,10 @@ and each machine report has a **Components** table.
 
 ### Full Disk Access: `noctyx setup privacy`
 
-macOS protects network shares, external disks and people's own folders from background processes (TCC). A launchd
-daemon cannot ask for access; without it, every read of an NFS or SMB share, or of a disk under `/Volumes`, fails
-with "operation not permitted". When the repositories are off the Mac's own data volume, two binaries need
-**Full Disk Access**:
+macOS's privacy system (TCC) protects network shares, external disks and people's own folders from background
+processes. A launchd daemon cannot ask for access. Without it, every read of an NFS or SMB share, or of a disk
+under `/Volumes`, fails with "operation not permitted". When the repositories are off the Mac's own data volume,
+two binaries need **Full Disk Access**:
 
 | Binary | Why |
 |---|---|
@@ -418,19 +508,24 @@ with "operation not permitted". When the repositories are off the Mac's own data
 | the real Python executable behind `/opt/noctyx`, e.g. `/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/bin/python3.14` | the scheduler, retention, mirror and console, and the restic they run |
 
 Only a person at the Mac can grant it: System Settings › Privacy & Security › Full Disk Access › +, then switch each
-on (⌘⇧G in the file picker takes a path). `sudo noctyx setup privacy` prints the exact paths, opens that pane on the
-Mac's screen, shows both binaries in Finder, waits, restarts the services, and proves access from the context that
-matters: an authenticated read through the endpoint, and a throwaway launchd job reading the share with Noctyx's
-Python. A check from Terminal or ssh would prove nothing about the daemons.
+on (⌘⇧G in the file picker takes a path). `sudo noctyx setup privacy` helps:
 
-A Homebrew update of Python changes the path in the Cellar, and the grant no longer applies: `setup verify` reports
+1. It prints the exact paths.
+2. It opens that pane on the Mac's screen and shows both binaries in Finder.
+3. It waits, then restarts the services.
+4. It proves access from the context that matters: an authenticated read through the endpoint, and a throwaway
+   launchd job reading the share with Noctyx's Python.
+
+A check from Terminal or ssh would prove nothing about the daemons.
+
+A Homebrew update of Python changes the path in the Cellar, and the grant no longer applies. `setup verify` reports
 it ("full disk access") and `setup privacy` shows the new path.
 
 ### The CA and the System keychain
 
-`setup tls` does not add the site CA to the System keychain: macOS takes a trust setting there only from someone at
+`setup tls` does not add the site CA to the System keychain. macOS takes a trust setting there only from someone at
 the screen, and unattended it adds the certificate untrusted. Noctyx passes the CA to every client explicitly, so
-it does not need it. For browsers and curl on the Mac, run once in Terminal:
+it does not need the keychain. For browsers and curl on the Mac, run once in Terminal:
 
 ```bash
 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /etc/noctyx/tls/ca.crt
@@ -438,11 +533,18 @@ sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keyc
 
 ## The directory service
 
-`noctyx-directory` gives recovery media and the orchestrator a read-only, unauthenticated view of the site: it
-never serves keys. Its endpoints are `/health`, `/api/v1/hosts`, `/api/v1/ca`, `/api/v1/probe?bytes=N` (the
-throughput probe every backup runs first), `/api/v1/restore-script` and `/api/v1/snapshots/<host>`. It also
-answers UDP discovery broadcasts on `discovery_udp_port`. Regenerate the inventory it serves after you change
-hosts:
+`noctyx-directory` gives recovery media and the orchestrator a read-only, unauthenticated view of the site. It
+never serves keys. Its endpoints are:
+
+- `/health`
+- `/api/v1/hosts`
+- `/api/v1/ca`
+- `/api/v1/probe?bytes=N` (the throughput probe every backup runs first)
+- `/api/v1/restore-script`
+- `/api/v1/snapshots/<host>`
+
+It also answers UDP discovery broadcasts on `discovery_udp_port`. Regenerate the inventory it serves after you
+change hosts:
 
 ```bash
 sudo noctyx directory --regen
@@ -500,6 +602,6 @@ noctyx demo               # http://127.0.0.1:20993
 noctyx demo --port 8080
 ```
 
-The demo runs the console on bundled sample data (a scrubbed real site), over plain HTTP on loopback only, with
-sign-in off. It is read-only: every POST is refused. Its state lives in a temporary directory, and it never reads
-or writes the real site's config, state, audit log or token.
+The demo runs the console on bundled sample data (a scrubbed real site). It serves plain HTTP on loopback only,
+with sign-in off. It is read-only: every POST is refused. Its state lives in a temporary directory, and it never
+reads or writes the real site's config, state, audit log or token.

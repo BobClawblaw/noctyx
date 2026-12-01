@@ -1,10 +1,15 @@
 # Hugging Face mirror
 
 The mirror keeps one deduplicated copy of every Hugging Face model the cluster has downloaded, on the NAS, and
-serves it as a Hugging Face endpoint on the LAN. Clients set `HF_ENDPOINT` to the mirror. A file the store has is
-served locally, anything else passes through to huggingface.co, and when huggingface.co is unreachable the stored
-copy is served. `noctyx hf-harvest` fills the store by copying model files out of the hosts' own Hugging Face
-caches. Every file is checked against its content hash, so the same model on five hosts is stored once.
+serves it as a Hugging Face endpoint on the LAN. Clients set `HF_ENDPOINT` to the mirror. It then answers each
+request in one of three ways:
+
+- A file the store has is served locally.
+- Anything else passes through to huggingface.co.
+- When huggingface.co is unreachable, the stored copy is served.
+
+`noctyx hf-harvest` fills the store by copying model files out of the hosts' own Hugging Face caches. Every
+file is checked against its content hash, so the same model on five hosts is stored once.
 
 ## How it is served
 
@@ -12,10 +17,12 @@ The mirror is `noctyx mirror`, a small stdlib HTTP server. `noctyx setup units` 
 installs it as `noctyx-hf-mirror.service` on a Linux head and as the launchd daemon `dev.noctyx.hf-mirror` on a
 macOS head. It runs as the `repo_owner` user (default `noctyx`) and has read-only access to the store.
 
-On a macOS head whose store is on a NAS share or an external disk, macOS refuses the daemon that volume until
-Noctyx's Python has Full Disk Access: `sudo noctyx setup privacy` names the binary and checks the grant. The
-harvest (below) has so far been run from Linux heads only: it uses `ssh` and `rsync` from the head to each
-host.
+On a macOS head, the store may be on a NAS share or an external disk. macOS then refuses the daemon that
+volume until Noctyx's Python has Full Disk Access. `sudo noctyx setup privacy` names the binary and checks
+the grant.
+
+The harvest (below) has so far been run from Linux heads only: it uses `ssh` and `rsync` from the head to
+each host.
 
 | Setting | Source | Default |
 |---|---|---|
@@ -46,18 +53,48 @@ huggingface.co.
 
 | Request | Behavior |
 |---|---|
-| `/{repo}/resolve/{rev}/{path}` (also under `datasets/` and `spaces/`) | A branch name is first resolved to a commit at huggingface.co (cached 5 min, failures 1 min), so `main` still means the current `main`. Offline, the harvested ref is used. The file is served from the store if it was harvested at that commit. If not, the mirror asks huggingface.co for the file's hash and serves the stored blob when it has those exact bytes. Otherwise the request passes through. Range requests work. |
+| `/{repo}/resolve/{rev}/{path}` (also under `datasets/` and `spaces/`) | Served from the store when the store has the right bytes, otherwise passed through (the steps are below the table). Range requests work. |
 | `/api/{models,datasets,spaces}/{repo}`, `…/revision/{rev}`, `…/tree/{rev}[/path]` | Proxied. If huggingface.co is unreachable, returns a 5xx, or answers 401/403/404 (offline, gated without a token, deleted), and the store has the repo, the mirror answers from the store. |
 | Anything else | Streamed through to huggingface.co unchanged. Redirects to its CDN are passed on. |
 | `/` or `/cm-status` | JSON: store path, request counters, store totals, time of the last harvest |
 | `/metrics` | Prometheus: `noctyx_hfmirror_requests_total{result=hit\|miss\|fallback\|errors\|write_through}`, `noctyx_hfmirror_bytes_total{result=hit\|miss\|write_through}` (prefix: `paths.metric_prefix`) |
 
-Every response carries an `X-CM-Mirror` header: `hit` (from the store), `write-through` (missed upstream, streamed to the client, verified, and atomically committed to the store), `miss` (passed through), `fallback`
-(answered from the store because upstream failed) or `none`.
+The mirror answers a `resolve` request in these steps:
+
+1. It resolves a branch name to a commit at huggingface.co first, so `main` still means the current `main`.
+   The answer is cached for 5 min, a failure for 1 min. Offline, the harvested ref is used.
+2. If the file was harvested at that commit, it is served from the store.
+3. If not, the mirror asks huggingface.co for the file's hash and serves the stored blob when it has those
+   exact bytes.
+4. Otherwise the request passes through.
+
+Every response carries an `X-CM-Mirror` header:
+
+| Value | Meaning |
+|---|---|
+| `hit` | served from the store |
+| `write-through` | not in the store: fetched from upstream, streamed to the client, verified, and atomically committed to the store |
+| `miss` | passed through |
+| `fallback` | answered from the store because upstream failed |
+| `none` | none of the above |
 
 ### Write-through caching (0.9.6+)
 
-When `hf_mirror.write_through` is enabled (in `site.json` or under **Configuration › Model mirror**, followed by `noctyx install-head --apply` and restarting `noctyx-hf-mirror`), a full GET cache miss on `/{repo}/resolve/{rev}/{path}` follows Hub→CDN redirects, streams bytes straight to the requesting node while writing a temp file, checks `Content-Length` and SHA-256 against the file's ETag, and atomically publishes the blob, snapshot symlink, and ref into `<store>/hub`. The second node pulling the same model immediately gets LAN-speed hits without waiting for the nightly `hf-harvest`. Range requests and HEAD requests continue to pass through without partial caching.
+Write-through caching stores a file the first time a client downloads it through the mirror. To enable it:
+
+1. Set `hf_mirror.write_through` in `site.json`, or under **Configuration › Model mirror**.
+2. Run `noctyx install-head --apply`.
+3. Restart `noctyx-hf-mirror`.
+
+On a full GET cache miss on `/{repo}/resolve/{rev}/{path}`, the mirror then does the following:
+
+1. It follows the redirects from huggingface.co to its CDN.
+2. It streams the bytes straight to the requesting node while writing a temp file.
+3. It checks `Content-Length` and SHA-256 against the file's ETag.
+4. It atomically publishes the blob, the snapshot symlink and the ref into `<store>/hub`.
+
+The second node that pulls the same model gets LAN-speed hits at once, without waiting for the nightly
+`hf-harvest`. Range requests and HEAD requests still pass through, without partial caching.
 
 The store is a plain Hugging Face hub cache (`models--org--name/{blobs,snapshots,refs}`). A host that mounts it can
 also use it read-only as `HF_HUB_CACHE`.
@@ -107,11 +144,16 @@ and takes the first that huggingface.co confirms has that commit:
 3. huggingface.co's top search results for the folder's name, then for that name without its last word or two
    (`Nanbeige4.3-33B-src` is also searched as `Nanbeige4.3-33B`).
 
-At most 24 candidates are checked per folder. A folder no candidate fits (a private repo, a folder of several
-models, a name nothing matches) is listed as `repo not found` in the harvest's output, recorded in
-`<store>/unresolved.json`, and asked about again after a week. huggingface.co allows an address about 500 API
-calls per 5 minutes, and the mirror on the same address needs them too: when it refuses (429) or cannot be
-reached, harvest stops asking for the rest of that run and says so.
+At most 24 candidates are checked per folder. A folder that no candidate fits (a private repo, a folder of
+several models, a name nothing matches) is handled like this:
+
+- It is listed as `repo not found` in the harvest's output.
+- It is recorded in `<store>/unresolved.json`.
+- It is asked about again after a week.
+
+huggingface.co allows an address about 500 API calls per 5 minutes, and the mirror on the same address needs
+them too. When huggingface.co refuses (429) or cannot be reached, harvest stops asking for the rest of that
+run and says so.
 
 ### Source hosts and scan roots
 
@@ -175,7 +217,8 @@ To keep recipe deploys from getting `HF_ENDPOINT`, set `recipes.hf_mirror` to `f
 
 ## Nightly integration
 
-`noctyx-nightly.timer` runs `noctyx nightly` every day at 07:30, with up to 15 minutes of random delay, after the
-backup window. Its steps are `hf-harvest`, then `recipe-discover`, and on Sundays the retention dry-run and a
-verify. Each step runs as its own process, so one failure does not skip the others. With `hf_mirror.harvest` set to
-`false`, the harvest step prints that it is off and does nothing.
+`noctyx-nightly.timer` runs `noctyx nightly` every day at 07:30, with up to 15 minutes of random delay, after
+the backup window. Its steps are `hf-harvest`, then `recipe-discover`, `versions`, `rehearse --due` and
+`log-digest`, and on Sundays the retention dry-run and a verify. Each step runs as its own process, so one
+failure does not skip the others. With `hf_mirror.harvest` set to `false`, the harvest step prints that it is
+off and does nothing.

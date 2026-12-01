@@ -1,34 +1,44 @@
 # Backups
 
 Noctyx backs up every node with [restic](https://restic.net) into one repository per host class on the
-NAS. The head node decides *when* and *whether it is safe*. It takes one writer per spindle, refuses a job
-the network cannot carry, and runs whatever the schedule says is due. The node agent
-(`/usr/local/bin/noctyx-agent`) does the work: it captures the machine's boot and disk metadata, runs the
-database dumps, runs `restic backup`, and reports one result line. This page covers schedules, the backup
-policy, retention, verification and the job plumbing.
+NAS. Two parts share the work:
+
+- **The head node** decides *when* a backup runs and *whether it is safe*. It takes one writer per spindle,
+  refuses a job the network cannot carry, and runs whatever the schedule says is due. A *spindle* is a named
+  storage device that backups write to; by default it is the NAS.
+- **The node agent** (`/usr/local/bin/noctyx-agent`) does the work on each node. It captures the machine's boot
+  and disk metadata, runs the database dumps, runs `restic backup`, and reports one result line.
+
+This page covers schedules, the backup policy, retention, verification and the job plumbing.
 
 Paths below are the defaults from `src/noctyx/paths.py`. A site's `"paths"` block can change them, and
 `noctyx paths` prints the values in effect.
 
 ## Macs are monitored, not backed up
 
-Only Linux hosts are backed up. The agent is a Linux one, and a Mac has Time Machine. A host with
-`"os": "macos"` is monitored only: `noctyx backup` and `install-agent` skip it with `monitored only`, and the
-console's machine report shows its Time Machine state (destination, last backup, whether one is running)
-instead of backup buttons. On a Mac head, `noctyx setup verify` checks that Time Machine has a destination and
-a backup less than two days old, as a warning.
+Only Linux hosts are backed up. The agent runs only on Linux, and a Mac has Time Machine. A host with
+`"os": "macos"` is monitored only:
 
-The head itself can be a Mac. It still runs every Linux node's backups: the repository endpoint
-(rest-server) and the repositories live on its storage, a local disk or a NAS share it mounts over NFS or
-SMB, and the nodes send their snapshots to it over HTTPS. On a Mac head, the endpoint and the scheduler need
-Full Disk Access to reach a share or an external disk (`sudo noctyx setup privacy`).
+- `noctyx backup` and `install-agent` skip it with `monitored only`.
+- The console's machine report shows its Time Machine state (destination, last backup, whether one is
+  running) instead of backup buttons.
+- On a Mac head, `noctyx setup verify` checks that Time Machine has a destination and a backup less than two
+  days old. A failed check is a warning.
+
+The head itself can be a Mac. It still runs every Linux node's backups:
+
+- The repository endpoint (rest-server, the HTTPS server the nodes' restic writes to) and the repositories
+  live on the head's storage. That storage is a local disk, or a NAS share the head mounts over NFS or SMB.
+- The nodes send their snapshots to the endpoint over HTTPS.
+- On a Mac head, the endpoint and the scheduler need Full Disk Access to reach a share or an external disk
+  (`sudo noctyx setup privacy`).
 
 ## How a backup runs
 
 `noctyx backup [--host NAME] [--profile system] [--dry-run] [--force-low-net]`
 
-For each target host (all enabled Linux hosts that have a `repo` and are not `"backup": false`), the head
-node does the following:
+The target hosts are all enabled Linux hosts that have a `repo` and are not `"backup": false`. For each one,
+the head node does the following:
 
 1. **Ownership sweep.** Files owned by root inside the repositories under `server.repo_root` are chowned
    back to the repository owner (`noctyx` by default). A root-owned lock or index file makes the NAS
@@ -50,7 +60,8 @@ node does the following:
    output live. A host marked `"local": true` (a Linux head backing itself up) runs the same command
    locally, without ssh.
    - The agent takes its own one-job-per-host lock (`/var/lib/noctyx/agent.lock`).
-   - It writes boot, disk, LVM, package and GPU metadata to `/var/lib/noctyx/fsmeta/<UTC stamp>/`.
+   - It writes boot, disk, LVM, package and GPU metadata to `/var/lib/noctyx/fsmeta/<UTC stamp>/`. This page
+     calls that directory the snapshot's *fsmeta*.
    - It runs the `pre.d` hooks (database dumps), then
      `restic backup --tag noctyx --tag profile-P --tag host-H` with the newest snapshot of that
      host and profile named explicitly as the parent.
@@ -62,9 +73,12 @@ node does the following:
    - Otherwise it runs `noctyx-agent unlock` and retries once, in the same run and under the spindle lock it
      already holds.
 
-`--dry-run` passes `--dry-run` to restic. `rc=255` means ssh lost the connection, not that restic failed.
-The agent ignores SIGHUP and SIGPIPE and carries on. Its result lands in the host's own audit, and the next
-`tick` sees the snapshot.
+Notes on a run:
+
+- `--dry-run` passes `--dry-run` to restic.
+- `rc=255` means ssh lost the connection, not that restic failed. The agent ignores SIGHUP and SIGPIPE and
+  carries on. Its result lands in the host's own audit, and the next `tick` (the scheduler run, described
+  below) sees the snapshot.
 
 While a backup runs, the agent writes a heartbeat to `/var/lib/noctyx/progress` every 30 s (seconds
 elapsed, MB uploaded, MB scanned). restic's own output goes to `/var/lib/noctyx/last-backup.log` on the
@@ -84,24 +98,30 @@ A profile is a named set of paths in the site config:
 }
 ```
 
-`noctyx init` writes two profiles: `system` (`/`, nightly in the 01:00–07:00 window) and `config`
-(`/etc` and `/usr/local/etc`: configuration only, a few MB). Take the first backup of a new node with
-`config`, to prove the path end to end in seconds:
+`noctyx init` writes two profiles:
+
+- `system`: `/`, nightly in the 01:00–07:00 window.
+- `config`: `/etc` and `/usr/local/etc`. This is configuration only, a few MB.
+
+Take the first backup of a new node with `config`. It proves the path end to end in seconds:
 
 ```bash
 sudo noctyx install-agent --host gpu-01 --profile config
 sudo noctyx backup --host gpu-01 --profile config
 ```
 
-Before any larger profile, check the size of every path on the node (`sudo du -sh /root /home /srv …`):
-a home directory that holds models can be hundreds of GB, and the first backup sends all of it.
+Before you use any larger profile, check the size of every path on the node
+(`sudo du -sh /root /home /srv …`). A home directory that holds models can be hundreds of GB, and the first
+backup sends all of it.
 
 `noctyx install-agent --host gpu-01 --profile system` writes the profile's paths to
-`/etc/noctyx/profile-system.d/paths` on the node. Every profile uses the packaged baseline list
-(`src/noctyx/agent/exclusions-common.conf`) plus the site's `common_exclusions_extra`. If the head node
-has `/etc/noctyx/exclusions-<profile>.conf`, that file replaces the common list for the profile, which
-suits a profile whose paths are separate mounts. The agent never uses `--one-file-system`, so `/boot` and
-`/boot/efi` are always included.
+`/etc/noctyx/profile-system.d/paths` on the node. Exclusions work as follows:
+
+- Every profile uses the packaged baseline list (`src/noctyx/agent/exclusions-common.conf`) plus the site's
+  `common_exclusions_extra`.
+- If the head node has `/etc/noctyx/exclusions-<profile>.conf`, that file replaces the baseline list for the
+  profile. This suits a profile whose paths are separate mounts.
+- The agent never uses `--one-file-system`, so `/boot` and `/boot/efi` are always included.
 
 ## Schedules and `tick`
 
@@ -127,7 +147,7 @@ is simply still due on the next tick.
 | `defaults.<profile>` | `every` (a number plus `s` `m` `h` `d` or `w`) and an optional `window` `HH:MM-HH:MM`, which may wrap midnight |
 | `hosts.<host>.<profile>` | merged over the default; `null` disables that profile on that host |
 | `retry_after` | after a failed attempt, wait this long before trying again (default `1h`) |
-| `tick_minutes` | how often the tick timer fires (a divisor of 60; re-run `install-head --apply`), and the slack, so a backup due a few minutes before the next tick still runs now (default 15) |
+| `tick_minutes` | how often the tick timer fires (default 15). A value that does not divide 60 is rounded up to the next one that does. Re-run `install-head --apply` after you change it. It is also the slack, so a backup due a few minutes before the next tick still runs now |
 
 The rules:
 
@@ -143,7 +163,15 @@ noctyx tick --dry-run      # the plan: DUE or not, last, every, next, health, wh
 sudo noctyx tick           # run what is due (the timer does this)
 ```
 
-Health is `ok` (age ≤ every + grace), `late` (≤ 2 × every + grace), `stale` (older still) or `never`.
+The plan shows a health for each host and profile pair, from the age of its newest snapshot:
+
+| Health | Age of the newest snapshot |
+|---|---|
+| `ok` | ≤ every + grace |
+| `late` | ≤ 2 × every + grace |
+| `stale` | older still |
+| `never` | there is no snapshot |
+
 The grace is the time outside the window plus the tick slack.
 
 ### `schedule-set`
@@ -159,9 +187,13 @@ sudo noctyx schedule-set --profile system --host spark-1 --disable          # st
 sudo noctyx schedule-set --profile system --host gpu-02 --reset             # back to the default
 ```
 
-`--every` must match `^\d{1,4}[mhdw]$` and lie between 15m and 90d. `--disable` and `--reset` cannot be
-used together, and `--reset` needs `--host`. A new fleet default needs `--every`. The profile must exist in
-`profiles`.
+The limits:
+
+- `--every` must match `^\d{1,4}[mhdw]$` and lie between 15m and 90d.
+- `--disable` and `--reset` cannot be used together.
+- `--reset` needs `--host`.
+- A new fleet default needs `--every`.
+- The profile must exist in `profiles`.
 
 ## Backup policy
 
@@ -205,10 +237,13 @@ sudo noctyx policy-set --json '{"policy": {"docker_volumes": true, "exclude": ["
                                "retention": {"daily": 14, "weekly": 8, "monthly": 6}}'
 ```
 
-`policy-set` takes the policy object itself, or an object with `policy` plus optional `retention`
-(all of `daily`, `weekly` and `monthly`, whole numbers from 0 to 999, not all zero) and optional
-`hf_mirror` keys. It validates everything first ("refused:" lists every problem), writes only the blocks
-that changed, audits them, and then runs `policy-apply` on every host.
+`policy-set` takes the policy object itself, or an object with `policy` plus optional `retention` and optional
+`hf_mirror` keys. `retention` needs all of `daily`, `weekly` and `monthly`: whole numbers from 0 to 999, not
+all zero. The command works in this order:
+
+1. It validates everything ("refused:" lists every problem).
+2. It writes only the blocks that changed, and audits them.
+3. It runs `policy-apply` on every host.
 
 `policy-apply` pushes these files to each host through stdin (root-owned):
 
@@ -257,8 +292,9 @@ sudo noctyx dumps [--host gpu-01]    # run every enabled dump now, no backup; rc
 "retention": { "daily": 14, "weekly": 8, "monthly": 6 }
 ```
 
-`noctyx prune` runs on the head node directly against the mounted repositories, as the repository owner,
-while holding the NAS lock (it waits for the lock). The default is a **dry run**.
+`noctyx prune` runs on the head node, directly against the mounted repositories and as the repository owner.
+It holds the NAS's spindle lock while it runs, and waits for the lock if it is busy. The default is a
+**dry run**.
 
 ```bash
 sudo noctyx prune                         # dry run: keep N, remove M per repository
@@ -287,15 +323,16 @@ noctyx capacity                                    # free space on repo_root (an
 noctyx probe [--host gpu-01]                       # just the throughput measurement
 ```
 
-`verify` proves the repository's data reads back. [`rehearse`](restore.md#rehearse-a-restore) proves a restore.
-
-`verify` takes its subset from `--subset`, else from `verification.read_data_subset` (default `2%`). `capacity` warns when the measured source size exceeds the free space on the
-NAS.
+- `verify` proves that the repository's data reads back. [`rehearse`](restore.md#rehearse-a-restore) proves a
+  restore.
+- `verify` takes its subset from `--subset`, else from `verification.read_data_subset` (default `2%`).
+- `capacity` warns when the measured source size exceeds the free space on the NAS.
 
 ## Secondary 3-2-1 backup targets (`copy --target`)
 
-To replicate primary snapshots off-site or onto a second disk, define named targets in `site.json["backup_targets"]`
-(kinds: `local`, `rest`, `s3`, `b2`, `sftp`):
+A secondary target holds a second copy of the primary snapshots, off-site or on a second disk. (3-2-1 is the
+rule of three copies, on two kinds of storage, one of them off-site.) Define named targets in
+`site.json["backup_targets"]`. The kinds are `local`, `rest`, `s3`, `b2` and `sftp`:
 
 ```json
 "backup_targets": {
@@ -310,28 +347,39 @@ To replicate primary snapshots off-site or onto a second disk, define named targ
 }
 ```
 
-Put remote credentials in root-only `<etc>/target-creds/<name>.env` files (mode `0600`, e.g. `AWS_ACCESS_KEY_ID=...`,
-`AWS_SECRET_ACCESS_KEY=...`, `B2_ACCOUNT_ID=...`, `B2_ACCOUNT_KEY=...`, or `REST_USER`/`REST_PASSWORD`) — never in
-`site.json`. Noctyx passes credentials only via subprocess environment variables and initializes each destination repo
-with `restic init --copy-chunker-params` using the same per-repo key so copies stay incremental at the blob level:
+Put the credentials of a remote target in a root-only file, `<etc>/target-creds/<name>.env` (mode `0600`),
+never in `site.json`. `<etc>` is `/etc/noctyx` by default. The file holds environment variables, e.g.
+`AWS_ACCESS_KEY_ID=...`, `AWS_SECRET_ACCESS_KEY=...`, `B2_ACCOUNT_ID=...`, `B2_ACCOUNT_KEY=...`, or
+`REST_USER`/`REST_PASSWORD`.
+
+Noctyx passes the credentials to restic only as environment variables of the subprocess. It initializes each
+destination repository with `restic init --copy-chunker-params` and the same per-repo key, so copies stay
+incremental at the blob level:
 
 ```bash
 sudo noctyx copy --target offsite-s3 --dry-run
 sudo noctyx copy --target offsite-s3 [--host gpu-01]
 ```
 
-Secondary targets and one-click **dry run** / **copy now** controls also appear under **Configuration › Secondary backup targets**.
+The console lists the secondary targets under **Configuration › Secondary backup targets**, with one-click
+**dry run** and **copy now** controls.
 
 ## `nightly`
 
 `noctyx-nightly.timer` (07:30 daily; on a macOS head the launchd daemon `dev.noctyx.nightly`) runs
-`noctyx nightly`. Each step runs in its own process, so one failure never skips the rest:
+`noctyx nightly`. Each step runs in its own process, so one failure never skips the rest.
 
-- every day: `hf-harvest`, then `recipe-discover`, then `versions` (every critical component on every
-  machine against its pin and the newest release: see [Upgrade](upgrade.md)), then `rehearse --due` (a restore
-  rehearsal on the hosts that are due one: see [Restore](restore.md#rehearse-a-restore)), then `log-digest`
-  ([below](#whats-new-in-the-logs))
-- on Sundays, in addition: `prune` (a dry run) and `verify`
+Every day, in this order:
+
+1. `hf-harvest`
+2. `recipe-discover`
+3. `versions`: checks every critical component on every machine against its pin and the newest release (see
+   [Upgrade](upgrade.md))
+4. `rehearse --due`: a restore rehearsal on the hosts that are due one (see
+   [Restore](restore.md#rehearse-a-restore))
+5. `log-digest` ([below](#whats-new-in-the-logs))
+
+On Sundays, in addition: `prune` (a dry run) and `verify`.
 
 The exit code is 1 if any step failed (`WARN <step> failed (rc=N)`).
 
@@ -343,21 +391,31 @@ sudo noctyx log-digest --host gpu-01   # one node: look, and keep nothing
 sudo noctyx log-digest --show          # the last digest
 ```
 
-Each node counts its own journal of the last 24 hours (priority warning and worse) by kind: the unit and the
-message with numbers, hex, ids and interface names taken out, so a line that came 38,000 times is one kind. The
-head keeps which kinds each host has shown (`<state>/log-kinds.json`, forgotten after 14 days without them), and a
-kind first seen tonight is new. A host's first night only records. When there are new kinds and an
-[assistant](assistant.md) is set up, it says in a few lines which deserve a look.
+Each node counts its own journal of the last 24 hours (priority warning and worse) by *kind*. A kind is the
+unit plus the message with numbers, hex, ids and interface names taken out, so a line that came 38,000 times
+is one kind.
 
-The digest holds log lines, so it is an operator's: the command, and Ask's `log_digest` tool. The morning brief
-is told only how many new kinds each machine has. Nothing is alerted on: it is what to read with the brief.
+- The head keeps which kinds each host has shown in `<state>/log-kinds.json` (`<state>` is
+  `/etc/noctyx/state` by default). It forgets a kind after 14 days without it.
+- A kind first seen tonight is new.
+- A host's first night only records.
+- When there are new kinds and an [assistant](assistant.md) is set up, the assistant says in a few lines
+  which kinds deserve a look.
+
+The digest holds log lines, so it is for operators: you read it with the command, or through the `log_digest`
+tool of Ask (the assistant's question feature). The morning brief is told only how many new kinds each
+machine has. Nothing is alerted on. The digest is something to read with the brief.
 
 ## Detached jobs and `follow`
 
 `backup`, `verify`, `copy`, `prune`, `restore`, `hygiene`, `reboot` (with `--yes` or `--finish`) and
-`hf-harvest` do not run inside your shell. On a Linux head each one starts as its own transient systemd
-unit; on a macOS head, as a process in its own session with its pid in `<log>.pid`. Either way, closing the
-terminal or restarting the console never kills it.
+`hf-harvest` do not run inside your shell. They run as detached jobs:
+
+- On a Linux head, each one starts as its own transient systemd unit.
+- On a macOS head, each one starts as a process in its own session, with its pid in `<log>.pid`.
+
+Either way, closing the terminal or restarting the console never kills the job. The command prints a line
+like this:
 
 ```text
 DETACHED unit=noctyx-backup-gpu-01-20261019T020000Z-12345 log=/var/log/noctyx/jobs/noctyx-backup-gpu-01-20261019T020000Z-12345.log
@@ -388,9 +446,14 @@ noctyx follow --unit noctyx-backup-gpu-01-20261019T020000Z-12345 \
 | scheduler state (last attempt per host and profile) | `/etc/noctyx/state/schedule-state.json` |
 | spindle lock holders | `/var/lock/noctyx/<spindle>.lock` (JSON: `what`, `pid`, `since`) |
 
-`noctyx status` prints the repositories, the host count, each host's newest path reading (every backup takes
-one), any `network.degraded` note with its date, and the last eight audit records, each as one line saying what
-happened. Audit events you will see include `backup`, `backup-refused`, `backup-refused-unmeasurable`,
+`noctyx status` prints:
+
+- the repositories and the host count;
+- each host's newest network path reading (every backup takes one);
+- any `network.degraded` note, with its date;
+- the last eight audit records, each as one line saying what happened.
+
+Audit events you will see include `backup`, `backup-refused`, `backup-refused-unmeasurable`,
 `backup-skipped-busy`, `backup-skipped-running`, `backup-unlock-retry`, `tick-start`, `retention-plan`,
 `retention`, `verify`, `policy-applied`, `dumps-run` and `job-detached`.
 

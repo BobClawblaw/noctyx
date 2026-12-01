@@ -20,9 +20,20 @@ console's **Self-repair** page (`/heal`) shows the log ([below](#the-log)).
 
 ## Playbooks
 
-Each check is a playbook. A playbook is **on** (it repairs), **shadow** (it logs what it would do and leaves it to
-a person) or **off** (it does not even check). All are on by default; automatic upgrades also need their own
-switch.
+Each check is a playbook. A playbook has one of three modes:
+
+- **on:** it repairs;
+- **shadow:** it logs what it would do and leaves it to a person;
+- **off:** it does not even check.
+
+All playbooks are on by default. Automatic upgrades also need their own switch.
+
+Some terms in the table:
+
+- The *exporter* is the Prometheus node exporter on each machine.
+- A *slot* is a GPU box or pair that serves one model ([recipes](recipes.md#slots)).
+- The *tick* is the timer that starts scheduled backups ([backups](backups.md)).
+- Noctyx's *pin* is the version of a component that Noctyx installs ([upgrade](upgrade.md#component-versions)).
 
 | Playbook | Broken when | Repaired by |
 |---|---|---|
@@ -54,24 +65,28 @@ out. The rules repair is also how a Noctyx upgrade's new or changed alert rules 
 - **No retry when there is nothing left to try.** A repair that did all it safely could (a disk still full after
   the clean-up) goes to a person at once. It is not retried, and it does not count towards a freeze.
 - **Off switch.** `"auto": false` turns every repair off: heal still checks and reports what it would do.
-- **One at a time.** One heal run at a time (a run that finds another going stops). A repair holds the change
-  lock, so it never overlaps a `noctyx upgrade`, and heal does nothing while one runs. A machine that is
-  rebooting is left alone.
-- **What it never touches.** It never stops, restarts or changes a container, a backup or a recipe deployment.
-  The only exception is a model server you list in `restart_slots`, which it starts again. It never prunes Docker,
-  never removes packages, kernels or models, and never restarts these units, whatever `restart_units` says:
-  `docker*`, `containerd*`, `*bitcoin*`, model servers (`tensorfold*`, `vllm*`,
-  `sglang*`, `ollama*`, `mtplx*`, `llama*`, `glm*`, `qwen*`, `deepseek*`, `nemotron*`), `ssh*`, `systemd-*`,
-  `networking*`, `NetworkManager*`, `nvidia*`, `user@*`, and mounts, swaps, slices, scopes and targets.
+- **One at a time.** Only one heal run goes at a time: a run that finds another going stops. A repair holds the
+  change lock, so it never overlaps a `noctyx upgrade`, and heal does nothing while an upgrade runs. Heal leaves
+  a machine that is rebooting alone.
+- **What it never touches.** Heal never stops, restarts or changes a container, a backup or a recipe deployment.
+  The only exception is a model server you list in `restart_slots`, which it starts again. It never prunes
+  Docker, and never removes packages, kernels or models. It never restarts these units, whatever
+  `restart_units` says:
+  - `docker*`, `containerd*`, `*bitcoin*`;
+  - model servers (`tensorfold*`, `vllm*`, `sglang*`, `ollama*`, `mtplx*`, `llama*`, `glm*`, `qwen*`,
+    `deepseek*`, `nemotron*`);
+  - `ssh*`, `systemd-*`, `networking*`, `NetworkManager*`, `nvidia*`, `user@*`;
+  - mounts, swaps, slices, scopes and targets.
 
-Every change heal makes to a file (the drop-in, an automatic upgrade) is in the changes ledger and can be undone
-later with `noctyx revert`; an automatic upgrade first waits for a checkpoint of its machine
+Every change heal makes to a file (the drop-in, an automatic upgrade) is in the changes ledger. You can undo it
+later with `noctyx revert`. An automatic upgrade first waits for a checkpoint of its machine
 ([checkpoints](checkpoints.md)).
 
 ## The policy
 
-The site config's `heal` block ([site config](site-config.md#heal)). Set it on the console (**Configure ›
-Self-repair**) or with `noctyx heal-set`, which merges the keys it is given over the stored ones:
+The policy is the site config's `heal` block ([site config](site-config.md#heal)). Set it on the console
+(**Configure › Self-repair**) or with `noctyx heal-set`. `heal-set` merges the keys you give it over the stored
+ones:
 
 ```bash
 sudo noctyx heal-set --json '{"restart_units": ["nginx.service", "myapp-*.service"]}'
@@ -80,8 +95,8 @@ sudo noctyx heal-set --json '{"upgrades": {"auto": true, "window": "03:00-05:00"
 sudo noctyx heal-set --json '{"auto": false}'        # report only
 ```
 
-A bad value is refused with the reason. This includes a `restart_units` pattern that matches too much (fewer than
-4 letters) or names a unit Noctyx never restarts.
+Noctyx refuses a bad value and gives the reason. This includes a `restart_units` pattern that matches too much
+(fewer than 4 letters) or names a unit Noctyx never restarts.
 
 ### Disk
 
@@ -99,20 +114,21 @@ start again, and image prunes can take what a stopped container needs. Docker le
 
 ### Failed units
 
-Each Linux machine is asked for its failed units (`systemctl list-units --failed`). The exporter is not used for
-this, because it leaves out a unit whose file is gone.
+Heal asks each Linux machine for its failed units (`systemctl list-units --failed`). It does not use the exporter
+for this, because the exporter leaves out a unit whose file is gone.
 
-- **Unit file gone** (a ghost): its failed state is cleared with `systemctl reset-failed`. Nothing runs.
+- **Unit file gone** (a ghost): heal clears its failed state with `systemctl reset-failed`. Nothing runs.
 - **Listed in `restart_units`** (names or shell patterns, e.g. `myapp-*.service`), and not a unit Noctyx never
-  restarts: `reset-failed`, then `restart`. It must then be active, or have succeeded if it is a oneshot.
-- **Anything else:** left to a person, with its last log lines.
+  restarts: heal runs `reset-failed`, then `restart`. The unit must then be active, or have succeeded if it is a
+  oneshot.
+- **Anything else:** heal leaves it to a person, with its last log lines.
 
-Noctyx's own units are the `service` playbook's.
+Noctyx's own units belong to the `service` playbook.
 
 ### Model servers
 
-A recipe slot listed in `restart_slots` is started again with `noctyx recipe-start --slot` (under the slot's GPU
-lock, waiting for its health check). Heal does this only when all of these hold:
+Heal starts a recipe slot listed in `restart_slots` again with `noctyx recipe-start --slot`. The start runs under
+the slot's GPU lock and waits for the slot's health check. Heal does this only when all of these hold:
 
 - the slot has not answered for 15 minutes;
 - it was not stopped through Noctyx (`noctyx recipe-stop` or the Recipes page): a stopped slot stays stopped;
@@ -127,8 +143,8 @@ heal never starts it.
 ### Automatic upgrades
 
 **Off by default.** An upgrade can go wrong in ways a check cannot see, so turn it on only when you want it. With
-`upgrades.auto` on, a component in `upgrades.components` that is older than Noctyx's pin is upgraded with
-`noctyx upgrade` ([upgrade](upgrade.md#component-versions)). It is a change that checks itself and rolls back.
+`upgrades.auto` on, heal upgrades a component in `upgrades.components` that is older than Noctyx's pin. It uses
+`noctyx upgrade` ([upgrade](upgrade.md#component-versions)), a change that checks itself and rolls back.
 
 - Only inside `upgrades.window` (default `03:00-05:00`, the head's local time; it may wrap midnight).
 - Only Noctyx's own pin, and only what Noctyx upgrades as a change: `node_exporter`, `prometheus`,
@@ -136,28 +152,36 @@ heal never starts it.
 - One machine per run, nodes before the head. After an upgrade, the next machine waits `soak_minutes` (60).
 - A new major version (Prometheus 2 → 3) waits for a person unless `upgrades.major` is on.
 - A release that fails anywhere (rolled back) is not tried again on its own. The problem says where it failed and
-  when; `noctyx upgrade` by hand is the way on.
+  when. To go on, run `noctyx upgrade` by hand.
 - It needs a versions check from the last 2 days (the nightly run makes one).
 
 ## Diagnosis
 
 A problem that is a person's turn gets a likely cause and a next step from the [assistant](assistant.md), when one
-is set up. The run that reports the problem collects what you would look up first: the state and the last 40
-journal lines of the units the problem names (or the last backup's log, or the filesystems), the changes Noctyx
-made on that machine in the last two days, what it already tried, and the machine's last audit records. The
-assistant reads that, redacted, and writes at most six lines, which are kept with the problem and shown under it
-on the Self-repair page, under its alert, on the machine's page and in `noctyx heal`'s output.
+is set up. The run that reports the problem collects what you would look up first:
 
-- It only reads, through commands fixed in the code, and nothing it writes is run. It is a model's reading of
-  the evidence: check a command it names before you run it.
+- the state and the last 40 journal lines of the units the problem names (or the last backup's log, or the
+  filesystems);
+- the changes Noctyx made on that machine in the last two days;
+- what it already tried;
+- the machine's last audit records.
+
+The assistant reads that, redacted, and writes at most six lines. Noctyx keeps them with the problem. It shows
+them under the problem on the Self-repair page, under its alert, on the machine's page and in `noctyx heal`'s
+output.
+
+Keep in mind:
+
+- The assistant only reads, through commands fixed in the code, and nothing it writes is run. Its answer is a
+  model's reading of the evidence: check a command it names before you run it.
 - A problem is diagnosed once, and again when its text changes or after a day. A run asks for at most two.
 - With no assistant, or one that does not answer, the problem is reported as before. `NOCTYX_NO_ASSIST=1` turns
-  it off for a run; a `--dry-run` never asks.
+  the diagnosis off for a run. A `--dry-run` never asks.
 
 ## Alerts wake it
 
-The console's Alertmanager webhook runs `noctyx heal --host <machine>` when one of these fires, at most once per
-machine every 2 minutes. It does not when `auto` is off or the playbook is off.
+The console's Alertmanager webhook runs `noctyx heal --host <machine>` when one of these alerts fires, at most
+once per machine every 2 minutes. It does not run it when `auto` is off or the playbook is off.
 
 | Alert | Playbook |
 |---|---|
@@ -230,6 +254,9 @@ The **Self-repair** page (Monitor › Self-repair, `/heal`) shows:
 
 ## Trying a playbook first
 
-Put it in shadow mode (`{"playbooks": {"units": "shadow"}}`) and read what it would have done in the log for a
-while. Or run `noctyx heal --dry-run`: it changes nothing and leaves `heal.json` alone, and its run is logged with
-what it would do.
+You have two ways:
+
+- Put the playbook in shadow mode (`{"playbooks": {"units": "shadow"}}`) and read what it would have done in the
+  log for a while.
+- Run `noctyx heal --dry-run`. It changes nothing and leaves `heal.json` alone. Its run is logged with what it
+  would do.

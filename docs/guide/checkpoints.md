@@ -13,13 +13,14 @@ makes:
 
 ## Checkpoints
 
-A checkpoint is a restic snapshot of a machine's `system` profile, in that machine's own backup repository. It
-is taken through the same agent and repository as the nightly backups, so everything that reads backups reads
-checkpoints too: the Snapshot Browser, `noctyx snapshots`, `noctyx restore`, retention and verify.
+A checkpoint is a restic snapshot of a machine's `system` profile, in that machine's own backup repository.
+(restic is the backup program Noctyx uses.) Noctyx takes a checkpoint through the same agent and repository as
+the nightly backups. So everything that reads backups reads checkpoints too: the Snapshot Browser,
+`noctyx snapshots`, `noctyx restore`, retention and verify.
 
 If the machine already has a system snapshot younger than `max_age_hours` (6 hours), that snapshot is the
-checkpoint, and it costs nothing. Otherwise the agent takes a new one. It is incremental against the last one,
-so it usually takes minutes; on the GB10 nodes here, 2 to 12 minutes. It is tagged `checkpoint` and
+checkpoint, and it costs nothing. Otherwise the agent takes a new one. The new one is incremental against the
+last one, so it usually takes minutes; on the GB10 nodes here, 2 to 12 minutes. It is tagged `checkpoint` and
 `before-change`, `before-apt` or `before-manual`.
 
 When a checkpoint cannot be made, the change still runs and its record says why. The reasons are:
@@ -30,7 +31,7 @@ When a checkpoint cannot be made, the change still runs and its record says why.
 Set `"require": true` to refuse the change instead.
 
 A snapshot in which some files could not be read (restic exit 3) still counts as a checkpoint, marked
-incomplete; the agent's `last-backup.log` names those files.
+incomplete. The agent's `last-backup.log` names those files.
 
 ```bash
 sudo noctyx checkpoint --host gpu-01            # one now (or --host all; --max-age MIN reuses a recent snapshot)
@@ -43,12 +44,15 @@ To put a whole machine back as it was, follow the [restore guide](restore.md) wi
 ### Before apt
 
 `noctyx checkpoint-set` puts a hook into each backed-up node's apt
-(`/etc/apt/apt.conf.d/80<prefix>-checkpoint`). Before dpkg runs, it takes a checkpoint: within `max_age_hours` the
-newest snapshot counts, else a new one, for at most `apt_timeout_minutes` (20). After dpkg, it writes a
-`checkpoint-after` line to the node's audit log.
+(`/etc/apt/apt.conf.d/80<prefix>-checkpoint`). The hook does two things:
+
+1. Before dpkg runs, it takes a checkpoint. A snapshot younger than `max_age_hours` counts as the checkpoint.
+   Otherwise the hook takes a new one, and apt waits at most `apt_timeout_minutes` (20) for it.
+2. After dpkg, it writes a `checkpoint-after` line to the node's audit log.
 
 The hook never stops apt: a checkpoint that fails is skipped, and apt goes on. A hook that apt cannot read is
-taken off again at once. `"before_apt": false` and `noctyx checkpoint-set` take the hook off every node.
+taken off again at once. To take the hook off every node, send `"before_apt": false` with
+`noctyx checkpoint-set`.
 
 ```bash
 sudo noctyx checkpoint-set --json '{}'                          # put the hook on every node, with the policy as it is
@@ -58,8 +62,9 @@ sudo noctyx checkpoint-set --json '{"before_apt": false}'       # take it off
 ## Undoing a change
 
 Every change Noctyx makes to a machine is a transaction recorded in `<state>/changes.jsonl`. This covers
-upgrades, automatic upgrades, heal's drop-in repairs and undos. Each one records the checkpoint it waited for and a
-copy of what it replaced. Copies are kept per change, the last 3 per machine and component:
+upgrades, automatic upgrades, undos, and the drop-in repairs of `noctyx heal` ([self-repair](self-repair.md)).
+Each change records the checkpoint it waited for and a copy of what it replaced. Noctyx keeps the copies per
+change, the last 3 per machine and component:
 - **node_exporter:** its binary and drop-in, on the node;
 - **Prometheus and Alertmanager:** their binaries and drop-in, and a copy of their data. Only one data copy is
   kept, the newest change's.
@@ -78,16 +83,18 @@ An undo is a change of its own:
    its targets and rules).
 5. If that check fails, it puts back what ran before the undo.
 
-An undo is not itself undone: to go forward again, run the change again (`noctyx upgrade`, the console's upgrade
+You cannot undo an undo. To go forward again, run the change again (`noctyx upgrade`, the console's upgrade
 button).
 
-Changes stack per machine and component, and the newest one in effect is undone first, then the one before it.
-heal's own undo, and a rollout's canary rolled back, count as undone.
+Changes stack per machine and component. You undo the newest one in effect first, then the one before it. Two
+kinds of change count as undone already: one that heal undid itself, and one on a rollout's canary (the first
+machine of a rollout) that was rolled back.
 
 **Prometheus and Alertmanager.** Undoing their upgrade puts their data back as it was before the upgrade, and moves
 what was recorded since to `<data>.noctyx-failed`. `--keep-data` keeps today's data instead, and puts back only
-the binaries and the drop-in. Use it when the data copy belongs to a later change, or when you would rather keep
-the history and the older release still reads it. A minor release does; going back from Prometheus 3 to 2.x may not.
+the binaries and the drop-in. Use it when the data copy belongs to a later change. Also use it when you would
+rather keep the history and the older release still reads it. A minor release does. Going back from Prometheus 3
+to 2.x may not.
 
 **When the copy is gone** (more than 3 changes since), the undo restores the old binary and drop-in from the
 change's checkpoint snapshot with restic. A change made before checkpoints existed, with no copy left, can only be
@@ -99,7 +106,8 @@ button on the ones in effect (admin).
 ## The site config's history
 
 Every rewrite of the site config first keeps a copy of the file as it was, in `<state>/config-history` (the last
-50). This covers every `noctyx *-set` command, `recipe-catalog`, `recipe-adopt`, the console's Configure page and `config-restore` itself.
+50). This covers every `noctyx *-set` command, `recipe-catalog`, `recipe-adopt`, the console's Configure page and
+`config-restore` itself.
 
 ```bash
 sudo noctyx config-history                                       # the copies, newest first
@@ -107,8 +115,8 @@ sudo noctyx config-history --diff 20261024T155452989735Z-heal.json   # what rest
 sudo noctyx config-restore 20261024T155452989735Z-heal.json --yes    # put it back (the current one is kept first)
 ```
 
-On the console: Configure › Checkpoints and history. A hand edit of the file is not recorded; copy the file first,
-as the [upgrade guide](upgrade.md#before-you-start) says.
+On the console: Configure › Checkpoints and history. A hand edit of the file is not recorded. Copy the file
+first, as the [upgrade guide](upgrade.md#before-you-start) says.
 
 ## Noctyx itself
 
@@ -135,16 +143,17 @@ sudo noctyx self-rollback --yes [--config] [--to ID]        # go back
 4. Renders the head's units with that code (`install-head --apply`).
 5. Restarts the console, directory and HF mirror.
 
-It refuses when the checkout has uncommitted changes. To return to the newer code, `git checkout <branch>` and
-restart again. It restarts the console, so the console shows the command rather than running it.
+`self-rollback` refuses when the checkout has uncommitted changes. To return to the newer code, run
+`git checkout <branch>` and restart again. Because `self-rollback` restarts the console, the console shows the
+command rather than running it.
 
 The node agents are not part of a self-rollback. Run `noctyx install-agent` afterwards if the agent changed
 between the two versions.
 
 ## The policy
 
-The site config's `checkpoints` block ([site config](site-config.md#checkpoints)), set with `noctyx checkpoint-set`
-or on the console (Configure › Checkpoints and history):
+The policy is the site config's `checkpoints` block ([site config](site-config.md#checkpoints)). Set it with
+`noctyx checkpoint-set` or on the console (Configure › Checkpoints and history):
 
 | Key | Meaning | Default |
 |---|---|---|

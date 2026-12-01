@@ -1,10 +1,15 @@
 # Restore
 
-There are three levels of restore. You can pull one path out of a snapshot, rebuild a dead node
-bare-metal from the recovery stick, or rebuild the head node itself, whose layout is different (it uses
-LVM). Path restores never overwrite anything unless you ask for `--in-place --yes`. Bare-metal restores ask
-you to type the device name before they erase it. This page also covers `copy`, which carries history over
-from a retired repository tier, and how to prove that a stick boots without touching a real machine.
+There are three levels of restore:
+
+- Pull one path out of a snapshot. A path restore never overwrites anything unless you ask for
+  `--in-place --yes`.
+- Rebuild a dead node bare-metal from the recovery stick. A bare-metal restore asks you to type the device
+  name before it erases the device.
+- Rebuild the head node itself, whose layout is different (it uses LVM).
+
+This page also covers `copy`, which carries history over from a retired repository tier, and how to prove
+that a stick boots without touching a real machine.
 
 Paths below are the defaults from `src/noctyx/paths.py`. Run `noctyx paths` to see the values your site
 uses.
@@ -51,11 +56,15 @@ The console offers only staging and host restores.
 
 ## Rehearse a restore
 
-A backup is proven by restoring from it. `noctyx rehearse` has each backed-up host restore four small files
-(`/etc/hostname`, `/etc/fstab`, `/etc/passwd`, `/etc/group`) from its newest `system` snapshot into a scratch
-directory under `/var/lib/noctyx`, compare each with the live file, and remove the directory. It takes the path
-a real restore takes: the repository endpoint, the node's own key, the repository, `restic restore`. The live
-tree is not touched.
+A backup is proven by restoring from it. `noctyx rehearse` has each backed-up host do the following:
+
+1. Restore four small files (`/etc/hostname`, `/etc/fstab`, `/etc/passwd`, `/etc/group`) from its newest
+   `system` snapshot into a scratch directory under `/var/lib/noctyx`.
+2. Compare each restored file with the live file.
+3. Remove the scratch directory.
+
+A rehearsal takes the path a real restore takes: the repository endpoint, the node's own key, the repository,
+`restic restore`. The live tree is not touched.
 
 ```bash
 sudo noctyx rehearse                  # every backed-up host
@@ -67,18 +76,24 @@ sudo noctyx rehearse --due            # only the hosts whose last rehearsal is o
   file is newer than the snapshot (it changed since: nothing to compare with). A rehearsal that restores nothing
   fails.
 - The nightly run does `rehearse --due`. The interval is `verification.restore_rehearsal` (`monthly` by default;
-  `weekly`, `daily` or `off`), and a host that never rehearsed is due.
-- Each result is audited (`event: rehearsal`) and kept in `<state>/rehearsal.json`. The alerts are
-  `RestoreRehearsalFailed` (the last one failed) and `RestoreRehearsalOverdue` (none within the interval plus
-  three days). The exit code is 1 when a host fails.
-- It proves that files come back out of the newest snapshot intact. It does not prove a whole machine rebuilds:
-  that is the recovery stick below. Nodes need the agent that has `rehearse` (`noctyx install-agent`).
+  `weekly`, `daily` or `off`). A host that never rehearsed is due.
+- Each result is audited (`event: rehearsal`) and kept in `<state>/rehearsal.json`. The exit code is 1 when a
+  host fails.
+- There are two alerts: `RestoreRehearsalFailed` (the last rehearsal failed) and `RestoreRehearsalOverdue`
+  (none within the interval plus three days).
+- A rehearsal proves that files come back out of the newest snapshot intact. It does not prove that a whole
+  machine rebuilds: the recovery stick below does that.
+- Nodes need the agent that has `rehearse` (`noctyx install-agent`).
 
 ## `copy`: carry history over from a retired tier
 
-`copy` exists for one job: moving the snapshots of an older repository tier (`server.hot_root`) into the
-primary repositories under `server.repo_root`. Once those are drained it reports "up to date". If the
-site config has no `hot_root`, it stops with "no retired hot tier … nothing to copy".
+Without `--target`, `copy` does one job: it moves the snapshots of an older repository tier
+(`server.hot_root`) into the primary repositories under `server.repo_root`. Once those are drained it reports
+"up to date". With `--target`, it copies to a secondary backup target instead: see
+[Backups](backups.md).
+
+If the site config has no `hot_root`, a plain `copy` copies to every target in `backup_targets`. If there are
+no targets either, it stops with "no retired hot tier … nothing to copy".
 
 ```bash
 sudo noctyx copy --dry-run            # per repository: N of M snapshots would copy (touches nothing, not even init)
@@ -94,8 +109,8 @@ sudo noctyx copy [--host gpu-01]      # init the destination with the same key i
 
 ## Rebuild a node bare-metal: the recovery stick
 
-The recovery stick boots a stock Ubuntu 24.04 live image (amd64 and arm64) and rebuilds a Linux node; it
-does nothing for a Mac. Building it (`noctyx tool build-stick …`) needs a Linux head: the scripts use
+The recovery stick boots a stock Ubuntu 24.04 live image (amd64 and arm64) and rebuilds a Linux node. It
+does nothing for a Mac. You need a Linux head to build it (`noctyx tool build-stick …`): the scripts use
 `lsblk`, `sfdisk`, `sgdisk` and `mkfs.ext4`. The stick carries a payload:
 
 - the repository keys and the endpoint credentials
@@ -104,7 +119,8 @@ does nothing for a Mac. Building it (`noctyx tool build-stick …`) needs a Linu
 - pinned restic binaries for amd64 and arm64
 
 The engine reads the inventory from the head node's directory service, picks the snapshot and rebuilds
-the disk from the partition table that the agent captured in that snapshot's fsmeta.
+the disk from the partition table that the agent captured in that snapshot's fsmeta. The fsmeta is the boot
+and disk metadata that the agent saves with every backup.
 
 > **Status, as stated in `noctyx-restore.sh` itself:** the engine has not yet restored a real machine.
 > The sfdisk replay and the bootloader steps are marked UNVERIFIED. Run it against hardware you can
@@ -198,8 +214,12 @@ sudo noctyx tool build-stick-single --arch amd64 --iso /path/to.iso --usb /dev/s
   the GPT. For an arm64 ISO, which has only an MBR, it appends p3 to the MBR.
 - The device must be `/dev/sd*` and at least 24 000 MB.
 - The verification also compares the stick's engine with the one the directory service serves.
-- This stick has **no CIDATA seed**, so the menu does not start by itself. Boot the stick, choose the
-  live session, mount the `NOCTYX` partition and run the engine by hand:
+
+This stick has **no CIDATA seed**, so the menu does not start by itself. Run the engine by hand:
+
+1. Boot the stick and choose the live session.
+2. Find the `NOCTYX` partition and mount it.
+3. Run the engine. It finds `keys/` and `creds/` next to itself.
 
 ```bash
 lsblk -f | grep NOCTYX
@@ -266,21 +286,29 @@ order:
 
 This section is for a **Linux** head. For a Mac head, see [Rebuild a macOS head](#rebuild-a-macos-head).
 
-`noctyx-restore-head.sh` handles the head node's layout: GPT, an ESP, `/boot` and an LVM root. It
-recreates the partition table, the LVM PV, VG and LVs, and every filesystem **with their original UUIDs**,
-using the snapshot's fsmeta (`sfdisk` dump, `blkid.txt`, LVM metadata backup). fstab, GRUB and `root=` then
-work unchanged. It can run from any rescue Linux that reaches a repository endpoint. The endpoint on the
-NAS works even with the head node dead.
+`noctyx-restore-head.sh` handles the head node's layout: GPT, an ESP, `/boot` and an LVM root.
+
+- It recreates the partition table, the LVM PV, VG and LVs, and every filesystem **with their original
+  UUIDs**. fstab, GRUB and `root=` then work unchanged.
+- It takes the layout from the snapshot's fsmeta (`sfdisk` dump, `blkid.txt`, LVM metadata backup).
+- It can run from any rescue Linux that reaches a repository endpoint. The endpoint on the NAS works even
+  with the head node dead.
 
 Paths that the profile excludes are **not** restored: separate mounts under `/mnt`, `/var/lib/docker`,
 `/snap` and the apt lists. They come back from their own disks or their own backups. The script creates
 empty mount points for them.
 
-The stick carries a copy rendered for this site: `noctyx-restore-head.sh` on its `NOCTYX` partition, next
-to `noctyx-restore.sh` (`--help` prints its usage).
+To rebuild the head node:
 
-In the rescue system, write the repository location (the endpoint credential is in the URL) and run the
-script:
+1. Boot a rescue Linux that reaches a repository endpoint. It needs `restic`, `sfdisk`, `pvcreate`,
+   `vgcfgrestore`, `vgchange`, `mkfs.ext4`, `mkfs.vfat`, `python3`, `chroot` and `blkid`.
+2. Get the script from the recovery stick. The stick carries a copy rendered for this site:
+   `noctyx-restore-head.sh` on its `NOCTYX` partition, next to `noctyx-restore.sh` (`--help` prints its
+   usage). The key, the endpoint credential and the CA are on the same partition.
+3. Write the repository location to a file. The endpoint credential is in the URL.
+4. Run the script. Without `--yes`, it asks you to type `ERASE`.
+
+Steps 3 and 4 look like this:
 
 ```bash
 umask 077
@@ -289,32 +317,34 @@ sudo bash noctyx-restore-head.sh --disk /dev/nvme0n1 --repo-file /tmp/repo-locat
      --key keys/head-01.key --ca restore-ca.crt [--host head-01] [--snapshot latest|ID] [--yes]
 ```
 
-- Without `--yes`, it asks you to type `ERASE`.
-- It refuses a target disk that is smaller than the source layout.
-- The rescue system needs `restic`, `sfdisk`, `pvcreate`, `vgcfgrestore`, `vgchange`, `mkfs.ext4`,
-  `mkfs.vfat`, `python3`, `chroot` and `blkid`.
+- The script refuses a target disk that is smaller than the source layout.
 - `--rehearsal` adds a serial console and skips the EFI NVRAM write. It is meant for VMs.
 
 ### Rebuild a macOS head
 
 A Mac head is not backed up by Noctyx (Time Machine covers the Mac). What makes it the head is small: the
-keys, endpoint logins, TLS material, htpasswd and the site config, all in the escrow bundle. The repositories
-themselves live on the NAS or disk it mounts, untouched.
+keys, endpoint logins, TLS material, htpasswd and the site config. All of these are in the escrow bundle, the
+encrypted archive that step 2 unpacks. The repositories themselves live on the NAS or disk that the head
+mounts, untouched.
 
 1. Install Noctyx again ([Install](install.md)).
-2. Unpack the escrow bundle into `/etc/noctyx`. It holds the site config too (`site.json`; a config kept
-   outside `/etc/noctyx` sits at the bundle's top level: move it back to its path). A bundle made before the
-   config was included does not have it: answer `sudo noctyx init` again with the same storage and nodes.
+2. Unpack the escrow bundle into `/etc/noctyx`:
 
    ```bash
    sudo mkdir -p /etc/noctyx
    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in noctyx-keys-<date>.tar.gz.enc | sudo tar xz -C /etc/noctyx
    ```
 
-3. `sudo noctyx setup all`. It keeps the CA, the keys and the repositories it finds, so no node needs
-   re-installing, and recreates the system user, the mount, the services and the metrics.
+   The bundle holds the site config too (`site.json`), with two exceptions:
+
+   - A config kept outside `/etc/noctyx` sits at the bundle's top level. Move it back to its path.
+   - A bundle made before the config was included does not have it. In that case, answer `sudo noctyx init`
+     again with the same storage and nodes.
+
+3. Run `sudo noctyx setup all`. It keeps the CA, the keys and the repositories it finds, so no node needs
+   re-installing. It recreates the system user, the mount, the services and the metrics.
 4. Grant Full Disk Access again when `setup privacy` asks (the grant belongs to the old install).
-5. `sudo noctyx setup verify`.
+5. Run `sudo noctyx setup verify`.
 
 ### Rehearse it in a VM
 

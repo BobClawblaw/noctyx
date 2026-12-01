@@ -1,11 +1,20 @@
 # Upgrading Noctyx
 
-An upgrade replaces the package and re-renders the head node's services: systemd units on Linux, launchd daemons
-in `/Library/LaunchDaemons` on a Mac (made from the same unit templates). Then you restart the long-running
-services and refresh the node agents if the agent changed. Rolling back is the same process with the older
-version. `noctyx versions` tells you, per machine, which of the components Noctyx depends on are behind and the
-command that upgrades each. This page also covers moving a site from an earlier layout to Noctyx with the `paths`
-block, so the directories, agent and unit names stay where they are.
+An upgrade has these parts:
+
+1. Replace the package.
+2. Re-render the head node's services. The head node (the head, for short) is the machine that runs Noctyx's
+   services. They are systemd units on Linux and launchd daemons in `/Library/LaunchDaemons` on a Mac, made from
+   the same unit templates.
+3. Restart the long-running services.
+4. Refresh the node agents if the agent changed. The agent is the program Noctyx installs on each Linux machine it
+   backs up (a node).
+
+Rolling back is the same process with the older version.
+
+`noctyx versions` tells you, per machine, which of the components Noctyx depends on are behind, and the command
+that upgrades each. This page also covers moving a site from an earlier layout to Noctyx with the `paths` block,
+so the directories, agent and unit names stay where they are.
 
 Related pages: [install](install.md) · [site config](site-config.md#paths) · [console](console.md).
 
@@ -20,11 +29,14 @@ systemctl list-units 'noctyx-*' --state=running                         # Linux:
 ls /var/log/noctyx/jobs/*.pid                                           # macOS: a detached job's pid file sits next to its log
 ```
 
-Long jobs (backups, verifies, prunes, restores, recipe switches) never run inside the console. On Linux each is
-its own transient systemd unit (`noctyx-<command>-<target>-<time>-<pid>`); on a Mac it is its own session with a pid
-file next to its log in `job_logs`. Restarting the console does not stop them, and when it starts again it picks
-up the jobs it was following. The console's Runs panel shows them on both. Upgrade outside the backup window
-anyway.
+Long jobs (backups, verifies, prunes, restores, recipe switches) never run inside the console. They are detached
+jobs:
+
+- **Linux:** each is its own transient systemd unit (`noctyx-<command>-<target>-<time>-<pid>`).
+- **macOS:** each is its own session with a pid file next to its log in `job_logs`.
+
+Restarting the console does not stop them. When the console starts again, it picks up the jobs it was following.
+The console's Runs panel shows them on both platforms. Upgrade outside the backup window anyway.
 
 ## Upgrade
 
@@ -36,10 +48,11 @@ sudo -H /opt/noctyx/bin/pip install /opt/noctyx-src                 # reinstall 
 noctyx --version
 ```
 
-On a Mac the venv is the one install made with Homebrew's Python (`/opt/homebrew/bin/python3 -m venv
-/opt/noctyx`); the commands are the same. `pip install` run as root from a checkout leaves a root-owned `build/`
-and `src/noctyx.egg-info` in it: remove them with `sudo rm -rf build src/noctyx.egg-info` before your next `git`
-command there.
+On a Mac the venv is the one the install made with Homebrew's Python (`/opt/homebrew/bin/python3 -m venv
+/opt/noctyx`). The commands are the same.
+
+`pip install` run as root from a checkout leaves a root-owned `build/` and `src/noctyx.egg-info` in it. Remove
+them with `sudo rm -rf build src/noctyx.egg-info` before your next `git` command there.
 
 If the services run straight from a checkout (`PYTHONPATH=src`), the `git` step is enough.
 
@@ -52,11 +65,11 @@ sudo noctyx install-head --apply                # the same as: sudo noctyx setup
 
 - **Linux:** writes the units, `daemon-reload`, `enable --now`. Services that are already running keep running the
   old code until step 3.
-- **macOS:** a daemon whose plist changed is unloaded, rewritten and loaded again (which restarts it); an unchanged
+- **macOS:** a daemon whose plist changed is unloaded, rewritten and loaded again, which restarts it. An unchanged
   one is left alone.
 
 `sudo noctyx setup all` after an upgrade runs only the steps that are not done yet. It reports finished steps and
-leaves them alone, so it never restarts every service; run `setup units` or `setup metrics` by name to re-render
+leaves them alone, so it never restarts every service. Run `setup units` or `setup metrics` by name to re-render
 those.
 
 **3. Restart the long-running services.** The timer-driven services (tick, nightly, hygiene, retention) start a
@@ -93,24 +106,31 @@ Then open the console's About page and confirm the version and the console build
 
 ### A Mac head after a Homebrew Python update
 
-Full Disk Access is granted to the Python binary itself, by its path in Homebrew's Cellar
+Full Disk Access is the macOS permission that lets Noctyx's daemons read a network share or an external disk. It
+is granted to the Python binary itself, by its path in Homebrew's Cellar
 (`/opt/homebrew/Cellar/python@3.x/<version>/…/bin/python3.x`). A Homebrew update of that Python moves it, and the
-grant no longer applies: the scheduler, retention and the mirror lose the NAS share. `sudo noctyx setup verify`
-reports it (*full disk access*); `sudo noctyx setup privacy` names the new path to add in System Settings ›
-Privacy & Security › Full Disk Access, then proves the grant from launchd. A new *minor* Python (3.14 → 3.15)
-removes the interpreter the venv points at: make the venv again (`/opt/homebrew/bin/python3 -m venv --clear
-/opt/noctyx`), reinstall, and re-grant.
+grant no longer applies: the scheduler, retention and the mirror lose the NAS share.
+
+- `sudo noctyx setup verify` reports it (*full disk access*).
+- `sudo noctyx setup privacy` names the new path to add in System Settings › Privacy & Security › Full Disk
+  Access, then proves the grant from launchd.
+
+A new *minor* Python (3.14 → 3.15) removes the interpreter the venv points at. In that case:
+
+1. Make the venv again (`/opt/homebrew/bin/python3 -m venv --clear /opt/noctyx`).
+2. Reinstall.
+3. Re-grant.
 
 ### Certificates made before key identifiers
 
-Python 3.13 and newer verify certificates strictly and refuse a chain without key identifiers; certificates made
+Python 3.13 and newer verify certificates strictly and refuse a chain without key identifiers. Certificates made
 by earlier versions of `noctyx setup tls` lack them. `setup verify` shows it (*strict clients*). `sudo noctyx setup
 tls` renews the server certificate under the same CA, so no node needs re-installing.
 
 ## Component versions
 
 `noctyx versions` probes every machine (the head locally, the Linux nodes over ssh) for the components Noctyx
-depends on, and compares each with the version Noctyx pins and the latest upstream release:
+depends on. It compares each with Noctyx's pin (the version Noctyx installs) and the latest upstream release:
 
 ```bash
 sudo noctyx versions                 # every machine
@@ -142,76 +162,116 @@ to upgrade:
 | node_exporter | the head and every Linux node | `noctyx upgrade --host NAME --component node_exporter` (a head whose exporter came from `setup metrics`: `setup metrics --force`) |
 | agent | every Linux node (compared by hash with the agent this Noctyx renders) | `install-agent --host NAME` |
 
-A component is judged by who installed it. One in `/usr/local/bin` was installed by Noctyx and is held to Noctyx's
-pin (`✗` behind when older). One installed by apt (`/usr/bin`) or Homebrew is compared with upstream only, and its
-upgrade command is that package manager's. States: `✓` current, `↑` a newer release is out, `✗` behind or missing,
-`·` newer than the pin (upgraded by hand), `?` the machine did not answer. A Mac head has the head's rows; a Mac that is only monitored runs
-nothing Noctyx installs, so it has none. When `setup tools --force` or `setup metrics --force` replaces a binary, it
-restarts the service that runs it (`rest-server`, `prometheus`, `node-exporter`), so the new binary is the one running.
+A component is judged by who installed it:
+
+- One in `/usr/local/bin` was installed by Noctyx and is held to Noctyx's pin (`✗` behind when older).
+- One installed by apt (`/usr/bin`) or Homebrew is compared with upstream only, and its upgrade command is that
+  package manager's.
+
+The states are:
+
+| State | Meaning |
+|---|---|
+| `✓` | current |
+| `↑` | a newer release is out |
+| `✗` | behind or missing |
+| `·` | newer than the pin (upgraded by hand) |
+| `?` | the machine did not answer |
+
+A Mac head has the head's rows. A Mac that is only monitored runs nothing Noctyx installs, so it has none.
+
+When `setup tools --force` or `setup metrics --force` replaces a binary, it restarts the service that runs it
+(`rest-server`, `prometheus`, `node-exporter`), so the new binary is the one running.
 
 **node_exporter from apt.** A Linux distro's archive can lag upstream by years (Ubuntu 24.04 carries 1.7.0), so
 `apt-get install --only-upgrade` changes nothing. `noctyx tool install-node-metrics` runs Noctyx's pinned
-node_exporter instead, checked against its SHA-256, in `/usr/local/bin/node_exporter`. The distro's package stays
-installed: the same unit, user and `ARGS`. A drop-in
-(`/etc/systemd/system/prometheus-node-exporter.service.d/noctyx.conf`) points the unit at the pinned binary and keeps
-the two defaults the distro build changes: the systemd collector on, and textfiles read from
-`/var/lib/prometheus/node-exporter`. It turns the cpufreq collector off: in 1.12.1 it never returns on a GB10
-(DGX Spark), which times out every scrape, and Noctyx reads none of its series. The drop-in's text is
-[`metrics/node-exporter.conf`](../../src/noctyx/metrics/node-exporter.conf); `noctyx heal` writes it again on any machine
-where it drifts (see [self-repair](self-repair.md)). A machine with the drop-in reads `adopted` in the inventory and
-is held to the pin.
+node_exporter instead, checked against its SHA-256, in `/usr/local/bin/node_exporter`.
 
-**Prometheus and Alertmanager from apt.** `noctyx upgrade` takes them over the same way: the distro's unit, user,
-config, data and `ARGS` stay, and a drop-in (`/etc/systemd/system/prometheus.service.d/noctyx.conf`,
-`…/prometheus-alertmanager.service.d/noctyx.conf`) runs Noctyx's pinned binary from `/usr/local/bin` with the paths the
-distro build had compiled in. apt may go on upgrading the package; the drop-in stays. The first move of a 2.x
-Prometheus to 3.x runs a **trial** first: the new release on `127.0.0.1:20991`, on a copy of the data, scraping the same
-targets with the same rules and sending alerts nowhere, for 30 minutes (`--shadow-minutes`). Only when every target
-production scrapes is up there too, every rule evaluates, the history from before reads the same and each job has
-the same series does it switch. The switch stops the old Prometheus, copies its data to `<data>.noctyx-prev` (3.x
-writes data 2.x cannot read, so this copy is the way back), and starts the new one on the same data. Prometheus is
-down for the copy and its start, about a minute for 2 GB. Before anything is changed it checks that the new release
-accepts the config and rules (`promtool check config`), knows every `ARGS` flag, and that the disk has room for both
-copies.
+- The distro's package stays installed: the same unit, user and `ARGS`.
+- A drop-in (`/etc/systemd/system/prometheus-node-exporter.service.d/noctyx.conf`) points the unit at the pinned
+  binary.
+- The drop-in keeps the two defaults the distro build changes: the systemd collector on, and textfiles read from
+  `/var/lib/prometheus/node-exporter`.
+- The drop-in turns the cpufreq collector off. In 1.12.1 that collector never returns on a GB10 (DGX Spark), which
+  times out every scrape, and Noctyx reads none of its series.
+- The drop-in's text is [`metrics/node-exporter.conf`](../../src/noctyx/metrics/node-exporter.conf). `noctyx heal`
+  writes it again on any machine where it drifts (see [self-repair](self-repair.md)).
+- A machine with the drop-in reads `adopted` in the inventory and is held to the pin.
+
+**Prometheus and Alertmanager from apt.** `noctyx upgrade` takes them over the same way:
+
+- The distro's unit, user, config, data and `ARGS` stay.
+- A drop-in (`/etc/systemd/system/prometheus.service.d/noctyx.conf`,
+  `…/prometheus-alertmanager.service.d/noctyx.conf`) runs Noctyx's pinned binary from `/usr/local/bin` with the
+  paths the distro build had compiled in.
+- apt may go on upgrading the package. The drop-in stays.
+
+The first move of a 2.x Prometheus to 3.x runs a **trial** first:
+
+1. **The trial.** The new release runs on `127.0.0.1:20991`, on a copy of the data, for 30 minutes
+   (`--shadow-minutes`). It scrapes the same targets with the same rules and sends alerts nowhere. The upgrade
+   switches only when all of these hold:
+   - every target production scrapes is up there too
+   - every rule evaluates
+   - the history from before reads the same
+   - each job has the same series
+2. **The switch.** It stops the old Prometheus, copies its data to `<data>.noctyx-prev`, and starts the new one on
+   the same data. 3.x writes data 2.x cannot read, so this copy is the way back. Prometheus is down for the copy
+   and its start, about a minute for 2 GB.
+
+Before anything is changed, the upgrade checks three things: the new release accepts the config and rules
+(`promtool check config`), it knows every `ARGS` flag, and the disk has room for both copies.
 
 ### Every upgrade checks itself and rolls back
 
 `noctyx upgrade` runs each of these as a change with five steps:
 
-1. **Check first.** Nothing is changed when this fails: the machine answers, the download matches its pinned
-   SHA-256, the new release accepts the config, there is room for the copy.
-2. **Keep what it replaces**: the binary and drop-in on the machine (`<node_lib>/prev/node_exporter`), Prometheus's
-   or Alertmanager's data beside it (`<data>.noctyx-prev`, with the binaries in `<data>.noctyx-prev-bin`).
+1. **Check first.** Nothing is changed when this fails. The checks: the machine answers, the download matches its
+   pinned SHA-256, the new release accepts the config, there is room for the copy.
+2. **Keep what it replaces.**
+   - node_exporter: the binary and drop-in on the machine (`<node_lib>/prev/node_exporter`).
+   - Prometheus or Alertmanager: its data beside it (`<data>.noctyx-prev`, with the binaries in
+     `<data>.noctyx-prev-bin`).
 3. **Change.**
-4. **Check the result the way it is used.** An exporter is scraped the way Prometheus scrapes it (authenticated,
-   twice, each within 5 s, half Prometheus's timeout), it must run the pin, every collector that answered before
-   must still answer, and Prometheus's own next scrape of it must be up. Prometheus must be ready on the pin, every
-   target that was up must be up and scraped since the switch, every rule that evaluated must still evaluate, the
-   Alertmanager must still be found, and the value an hour back must read the same. Alertmanager must be ready on
-   the pin, keep its active silences and still be found by Prometheus.
-5. **Roll back** when any check fails, an error stops it, or it runs out of time (the console stops an upgrade
-   after 90 minutes with SIGTERM, which rolls it back). Then check that what ran before runs again.
+4. **Check the result the way it is used.**
+   - **An exporter** is scraped the way Prometheus scrapes it: authenticated, twice, each within 5 s (half
+     Prometheus's timeout). It must run the pin. Every collector that answered before must still answer.
+     Prometheus's own next scrape of it must be up.
+   - **Prometheus** must be ready on the pin. Every target that was up must be up and scraped since the switch.
+     Every rule that evaluated must still evaluate. The Alertmanager must still be found. The value an hour back
+     must read the same.
+   - **Alertmanager** must be ready on the pin, keep its active silences and still be found by Prometheus.
+5. **Roll back** when any check fails, an error stops it, or it runs out of time. The console stops an upgrade
+   after 90 minutes with SIGTERM, which rolls it back. Then check that what ran before runs again.
 
-Each outcome (`ok`, `refused`, `rolled_back`, `rollback_failed`) goes to the changes ledger
-(`<state>/changes.jsonl`, `GET /api/v1/heal`) and the audit trail. Prometheus data written during a failed switch
-is kept at `<data>.noctyx-failed` for a look. The copy kept for the way back stays until the next upgrade replaces
-it; delete it by hand to free the space sooner. Only one change runs at a time on a head.
+After an upgrade:
 
-**Every machine at once.** `--host all` upgrades every machine whose row offers it. One goes first and is watched
-for five minutes (`--soak`), its checks run again, then the rest go one at a time, the head last. The rollout stops
-at the first failure, and the machines after it stay as they were:
+- Each outcome (`ok`, `refused`, `rolled_back`, `rollback_failed`) goes to the changes ledger
+  (`<state>/changes.jsonl`, `GET /api/v1/heal`) and the audit trail.
+- Prometheus data written during a failed switch is kept at `<data>.noctyx-failed` for a look.
+- The copy kept for the way back stays until the next upgrade replaces it. Delete it by hand to free the space
+  sooner.
+- Only one change runs at a time on a head.
+
+**Every machine at once.** `--host all` upgrades every machine whose row offers it:
+
+1. One machine goes first and is watched for five minutes (`--soak`).
+2. Its checks run again.
+3. The rest go one at a time, the head last.
+
+The rollout stops at the first failure, and the machines after it stay as they were:
 
 ```bash
 sudo noctyx upgrade --host all --component node_exporter
 ```
 
 In the console, a component alert that more than one machine has carries an **upgrade all N** button that does
-this. When an upgrade fails, the console cancels the queued upgrades of the same component, which would fail the
-same way, and says so in each.
+this. When an upgrade fails, the console cancels the queued upgrades of the same component, because they would
+fail the same way. It says so in each.
 
 ### Acting on a component alert
 
-The console's Alerts panel and each machine's Components table carry the buttons; the CLI does the same:
+The console's Alerts panel and each machine's Components table carry the buttons. The CLI does the same:
 
 ```bash
 sudo noctyx upgrade --host gpu-01 --component node_exporter     # Noctyx's own upgrade, then checks gpu-01 again
@@ -220,13 +280,16 @@ sudo noctyx versions-skip --host all --component prometheus --release 3.15.1    
 sudo noctyx versions-skip --host gpu-01 --component node_exporter --undo             # alert on it again
 ```
 
-- **upgrade** runs the row's Noctyx upgrade (the table above) as a job, checked and rolled back as below, then
-  runs `noctyx versions --host` for that machine, so the alert clears when the component is current. It needs an
-  admin. Noctyx only ever installs a pinned release, so a row it cannot fix says why in place of the button:
-  Noctyx itself (pip), anything Homebrew manages, and a release of restic or rest-server newer than Noctyx's
-  pin, which arrives with the Noctyx release that moves the pin.
+- **upgrade** runs the row's Noctyx upgrade (the table above) as a job, checked and rolled back as
+  [above](#every-upgrade-checks-itself-and-rolls-back). It then runs `noctyx versions --host` for that machine, so
+  the alert clears when the component is current. It needs an admin. Noctyx only ever installs a pinned release,
+  so a row it cannot fix says why in place of the button. Those rows are:
+  - Noctyx itself (pip)
+  - anything Homebrew manages
+  - a release of restic or rest-server newer than Noctyx's pin, which arrives with the Noctyx release that moves
+    the pin
 - **take &lt;release&gt;** appears where Prometheus, Alertmanager or node_exporter has a release newer than
-  Noctyx's pin. It moves this site's pin to that release ([below](#a-sites-own-pin)); the row then reads
+  Noctyx's pin. It moves this site's pin to that release ([below](#a-sites-own-pin)). The row then reads
   `behind` and **upgrade** installs it. It needs an admin.
 - **skip** marks that release as skipped (`<state>/version-skips.json`) for that host, or for every host with
   `--host all`. The row reads `skipped`, its alert resolves, and a later release alerts again. It needs an
@@ -236,7 +299,7 @@ sudo noctyx versions-skip --host gpu-01 --component node_exporter --undo        
 
 The nightly run refreshes the inventory (`<state>/versions.json`, upstream releases cached in
 `<state>/upstream-releases.json`). The console shows it in each machine's Components table and exports it on
-`/metrics`; the alert rules `ComponentBehind`, `ComponentUpgradeAvailable` and `VersionsUnknown` notify on it.
+`/metrics`. The alert rules `ComponentBehind`, `ComponentUpgradeAvailable` and `VersionsUnknown` notify on it.
 
 **Automatic upgrades.** Self-repair can run these upgrades on its own, inside a nightly window, one machine at a
 time. This is **off by default**: turn it on in Configure › Self-repair or with
@@ -244,18 +307,23 @@ time. This is **off by default**: turn it on in Configure › Self-repair or wit
 [self-repair](self-repair.md#automatic-upgrades) for the window, the wait between machines, major versions and
 what happens after a failure.
 
-**Undoing one later.** Every upgrade waits for a checkpoint of its machine and keeps what it replaced; `noctyx
-changes` lists them and `noctyx revert <change>` undoes the newest one in effect ([checkpoints](checkpoints.md#undoing-a-change)).
+**Undoing one later.** Every upgrade waits for a checkpoint of its machine and keeps what it replaced. `noctyx
+changes` lists them and `noctyx revert <change>` undoes the newest one in effect
+([checkpoints](checkpoints.md#undoing-a-change)).
 
 ### What a release changes
 
-For each release a row offers, `noctyx versions` fetches the project's release notes from GitHub once and has
-the [assistant](assistant.md) say in a few lines what could matter to a site that runs the component the way
-Noctyx sets it up: removed flags, config or rule syntax, storage format, changed defaults, security fixes. The
-alert and the Machine Report show it under **what &lt;release&gt; changes**, beside *take* and *skip*, with a link
-to the notes; `noctyx versions` prints it under the row. It is a model's summary of what the project published:
-read the notes themselves before a major upgrade. With no assistant the row gets the link and the notes' first
-lines. The notes are kept in `<state>/release-notes.json`.
+For each release a row offers, `noctyx versions` fetches the project's release notes from GitHub once. It then
+has the [assistant](assistant.md) (the site's LLM) say in a few lines what could matter to a site that runs the
+component the way Noctyx sets it up: removed flags, config or rule syntax, storage format, changed defaults,
+security fixes.
+
+- The alert and the Machine Report show it under **what &lt;release&gt; changes**, beside *take* and *skip*, with
+  a link to the notes.
+- `noctyx versions` prints it under the row.
+- It is a model's summary of what the project published. Read the notes themselves before a major upgrade.
+- With no assistant the row gets the link and the notes' first lines.
+- The notes are kept in `<state>/release-notes.json`.
 
 ### A site's own pin
 
@@ -269,11 +337,13 @@ sudo noctyx versions-pin                                                # the si
 sudo noctyx versions-pin --component prometheus --undo                  # Noctyx's own pin again
 ```
 
-Noctyx reads the SHA-256 sums of the release's four platform archives from the release's own `sha256sums.txt`
-and keeps them with the version in `<state>/version-pins.json`; an upgrade refuses a download that does not match
-them. A site pin only moves ahead of Noctyx's own, and it stops applying once a Noctyx release pins the same or a
-newer version. `--undo` changes the pin, not what is installed: `noctyx revert` undoes an upgrade. restic and
-rest-server keep Noctyx's pin, because they are not installed as a checked change.
+- Noctyx reads the SHA-256 sums of the release's four platform archives from the release's own `sha256sums.txt`.
+  It keeps them with the version in `<state>/version-pins.json`. An upgrade refuses a download that does not match
+  them.
+- A site pin only moves ahead of Noctyx's own. It stops applying once a Noctyx release pins the same or a newer
+  version.
+- `--undo` changes the pin, not what is installed. `noctyx revert` undoes an upgrade.
+- restic and rest-server keep Noctyx's pin, because they are not installed as a checked change.
 
 **Moving a pin.** The pinned versions and their SHA-256 sums live in
 [`src/noctyx/components.py`](../../src/noctyx/components.py). Change a version and its sums (from the release's own
@@ -282,16 +352,20 @@ on each machine.
 
 ## Roll back
 
-`noctyx self-rollback` goes back to the Noctyx a self-checkpoint recorded: its git commit (and a `pip install` for
-an installed Noctyx), the head's units rendered again, the services restarted, and with `--config` its site config
-([checkpoints](checkpoints.md#noctyx-itself)):
+`noctyx self-rollback` goes back to the Noctyx a self-checkpoint recorded
+([checkpoints](checkpoints.md#noctyx-itself)). It restores:
+
+- its git commit (and a `pip install` for an installed Noctyx)
+- the head's units, rendered again
+- the services, restarted
+- with `--config`, its site config
 
 ```bash
 sudo noctyx self-rollback            # what it would do
 sudo noctyx self-rollback --yes
 ```
 
-By hand, the same:
+To do the same by hand:
 
 ```bash
 cd /opt/noctyx-src && git checkout <previous tag>
@@ -368,11 +442,11 @@ Steps:
    whose old snapshots lack that tag show as "never" until their first Noctyx backup.
 
 5. **Nodes.** The orchestrator reads the agent's result line by `result_token` (and Noctyx's own, `NOCTYX_RESULT`).
-   With the old agent's token in the block, nodes keep their existing agent until you run `install-agent`, which
-   installs the Noctyx agent at `agent_bin`.
+   With the old agent's token in the block, nodes keep their existing agent until you run `install-agent`. That
+   command installs the Noctyx agent at `agent_bin`.
 
-6. **Move to Noctyx's own names later.** Key by key, or all at once in a window with no backups due. The order
-   that keeps every step reversible:
+6. **Move to Noctyx's own names later.** Do it key by key, or all at once in a window with no backups due. This
+   order keeps every step reversible:
 
    1. Pause the timers, stop the console, directory, mirror and endpoints, and keep a copy of everything named.
    2. Head: move the directories the block names to the defaults, write the site config without the block (or

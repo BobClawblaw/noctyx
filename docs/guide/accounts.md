@@ -2,17 +2,24 @@
 
 This page covers who may use the Noctyx console and what each person may do. Access works in one of three modes:
 open, accounts or token. In accounts mode each person signs in with a local account that has one of three roles.
-Sessions are signed cookies, every sign-in and every action goes to the audit log, and scripts use a per-user API
-token that carries its user's role.
+
+- Sessions are signed cookies.
+- Every sign-in and every action goes to the audit log.
+- Scripts use a per-user API token that carries its user's role.
 
 Related pages: [install](install.md) · [console tour](console.md) · [site config](site-config.md#server).
 
 ## Console modes
 
-The console picks its mode on every request, so adding the first user or changing the setting takes effect
-without a restart (changing `console_auth` does need `install-head --apply` and, on Linux, a console restart,
-because it reaches the console through its unit's environment; on a Mac `install-head --apply` reloads the
-console's changed launchd daemon by itself):
+The console picks its mode on every request, so adding the first user takes effect without a restart.
+
+Changing `console_auth` (in the site config's `server` block) needs one more step, because the setting reaches the
+console through its unit's environment:
+
+- On Linux, run `install-head --apply`, then restart the console.
+- On a Mac, run `install-head --apply`. It reloads the console's changed launchd daemon by itself.
+
+The modes are:
 
 | Mode | When | Looking | Acting |
 |---|---|---|---|
@@ -23,20 +30,43 @@ console's changed launchd daemon by itself):
 `noctyx user list` prints the current mode. The header shows **open access** in open mode, and your name, role
 and **sign out** when you are signed in.
 
-`/metrics` (for Prometheus), the favicon and `/assets/*` never need a sign-in. The login page is `/login`.
+`/metrics` (for Prometheus), the favicon and `/assets/*` never need a sign-in. The sign-in page is `/login`.
 
 ## Roles
 
 | Role | May |
 |---|---|
 | `viewer` | see every page and panel and browse snapshots. Changes nothing, and cannot download files from snapshots (they can hold keys and databases) |
-| `operator` | also be offered actions as buttons by Ask, download files and directories from snapshots, and run jobs: backups, verifies, copy, prune dry run, probes, restores to staging or a fresh directory on the host, hygiene fixes, database dumps, HF harvest, recipe deploy/prepare/stop/start/rollback, recipe discovery, assistant **test**, LLM explanations |
-| `admin` | also change configuration and reboot hosts: the actions in `ADMIN_ACTIONS` below, plus setting or clearing the assistant's API key |
+| `operator` | everything a viewer may, plus: be offered actions as buttons by Ask (the console's assistant drawer), download files and directories from snapshots, and run the jobs listed below |
+| `admin` | everything an operator may, plus: change configuration and reboot hosts (the actions in `ADMIN_ACTIONS` below), and set or clear the assistant's API key |
 
-Admin-only actions (`ADMIN_ACTIONS` in `console.py`): `setPolicy` (backup policy, retention, mirror settings),
-`setSchedule`, `setAssistant`, `setAlerting`, `applyAlerting`, `setHeal`, `revertChange`, `setCheckpoints`,
-`configRestore`, `setConsoleDefaults` (save as site default), `recipeCatalog`, `upgradeComponent`,
-`upgradeEverywhere`, `pinRelease`, `reboot`, `rebootFinish`, `nasRest`, `policyApply`. Every other action needs `operator`.
+Jobs an `operator` may run:
+
+- backups, verifies, copy, prune dry run and probes;
+- restores to staging or a fresh directory on the host;
+- hygiene fixes and database dumps;
+- HF harvest;
+- recipe deploy/prepare/stop/start/rollback, and recipe discovery;
+- assistant **test** and LLM explanations.
+
+Admin-only actions (`ADMIN_ACTIONS` in `console.py`):
+
+- `setPolicy` (backup policy, retention, mirror settings)
+- `setSchedule`
+- `setAssistant`
+- `setAlerting`, `applyAlerting`
+- `setHeal`
+- `revertChange`
+- `setCheckpoints`
+- `configRestore`
+- `setConsoleDefaults` (save as site default)
+- `recipeCatalog`
+- `upgradeComponent`, `upgradeEverywhere`, `pinRelease`
+- `reboot`, `rebootFinish`
+- `nasRest`
+- `policyApply`
+
+Every other action needs `operator`.
 
 A denied request returns 401 (*sign in first*) or 403 (*viewer may not do this (needs operator)*).
 
@@ -45,7 +75,7 @@ The console never restores in place. In-place restores are CLI-only: `noctyx res
 ## Managing users
 
 Users live in `<etc>/users.json` (default `/etc/noctyx/users.json`, mode 0600, root). Run the commands as root on
-the head node; they are the same on Linux and macOS:
+the head node, the machine that runs Noctyx. They are the same on Linux and macOS:
 
 ```bash
 sudo noctyx user add --name alice --role admin        # asks for the password twice
@@ -56,10 +86,12 @@ sudo noctyx user del --name bob                       # also removes bob's saved
 sudo noctyx user list
 ```
 
-**The first admin.** `sudo noctyx init` makes it when sign-in is on and the site has no admin yet: it asks for
-a name and the password twice. Without questions, `--admin NAME --admin-password-stdin` reads the password as one
-line on stdin. With sign-in on and no admin, `sudo noctyx setup verify` fails its *console admin* check and names
-the `user add` command.
+**The first admin.** `sudo noctyx init` makes it when sign-in is on and the site has no admin yet. It asks for
+a name and the password twice. To run `init` without questions, pass `--admin NAME --admin-password-stdin`, which
+reads the password as one line on stdin. With sign-in on and no admin, `sudo noctyx setup verify` fails its
+*console admin* check and names the `user add` command.
+
+Rules and limits:
 
 - Names: 2 to 32 characters, lowercase letters, digits, `.`, `_` and `-`, starting with a letter.
 - Passwords: at least 10 characters, hashed with scrypt. They are never taken from the command line. For
@@ -78,9 +110,15 @@ the `user add` command.
   **30 days** when you tick *keep me signed in for 30 days*.
 - The cookie holds `<user>.<expiry>.<hmac>`: nothing secret. It is signed with `<etc>/session.key` (0600, created
   on first use).
-- A session ends when it expires, when you sign out, when your password is changed (`noctyx user passwd` bumps the
-  user's `session_epoch`, immediately invalidating all existing cookies for that user), when its user is deleted, or
-  when `session.key` is replaced. To sign everyone out at once:
+- A session ends when:
+  - it expires;
+  - you sign out;
+  - your password is changed (`noctyx user passwd` bumps the user's `session_epoch`, which invalidates all of
+    that user's existing cookies at once);
+  - its user is deleted;
+  - `session.key` is replaced.
+
+  To sign everyone out at once:
 
   ```bash
   sudo rm /etc/noctyx/session.key      # a new key is made on the next request
@@ -137,8 +175,13 @@ sudo noctyx user token --name backup-bot --revoke
 ```
 
 A request with `Authorization: Bearer nx_backup-bot_...` acts as `backup-bot`, with that user's role as it is
-now: change the role and the token follows, delete the user and the token stops working. Issuing a new token
-replaces the old one. The audit log names the user. `noctyx user list` shows who has a token.
+now:
+
+- Change the role and the token follows.
+- Delete the user and the token stops working.
+- Issuing a new token replaces the old one.
+- The audit log names the user.
+- `noctyx user list` shows who has a token.
 
 ```bash
 TOKEN=nx_backup-bot_...                            # from `noctyx user token`
@@ -152,14 +195,17 @@ curl --cacert /etc/noctyx/tls/ca.crt -H "Authorization: Bearer $TOKEN" https://h
 The action names and their parameters are in the `ACTIONS` table in `src/noctyx/console.py`.
 
 **Token mode** (no users yet). The console makes one random site token at `<ui_token>` (default
-`/etc/noctyx/ui-token`, 0600) the first time it starts; a request that carries it may do anything. The
-console's **Console** panel has a field for pasting it, which it keeps in that browser. Download links ask
-the console for a 60-second ticket bound to that one file first, since a link cannot carry the token. To
-rotate it, delete the file and restart the console:
+`/etc/noctyx/ui-token`, 0600) the first time it starts. A request that carries it may do anything.
+
+- The console's **Console** panel has a field for pasting the token, which it keeps in that browser.
+- A link cannot carry the token. So a download link first asks the console for a 60-second ticket bound to that
+  one file.
+
+To rotate the token, delete the file and restart the console:
 
 ```bash
 sudo rm /etc/noctyx/ui-token && sudo systemctl restart noctyx-console
 ```
 
-Once the first user exists the site token is **no longer accepted**: it would act as admin whatever its
-holder's role. Move scripts to user tokens before adding users.
+Once the first user exists, the site token is **no longer accepted**: it would act as admin whatever its
+holder's role. Move scripts to user tokens before you add users.

@@ -1,10 +1,15 @@
 # Assistant
 
-The assistant is an LLM that Noctyx asks for plain-text help: it triages firing alerts, explains hygiene findings,
-writes the dashboard's morning brief, and answers questions in the console's **Ask** drawer, looking things up
-first. It is usually one of the cluster's own model servers. You point it at any OpenAI-compatible endpoint. Every
-prompt is built only from data the console already holds, and every answer is shown with the name of the model
-that wrote it. In the console the assistant changes nothing: it reads and writes text. The one place it may
+The assistant is an LLM that Noctyx asks for plain-text help. Among other things, it:
+
+- triages firing alerts;
+- explains hygiene findings (clean-up items on a machine; see [hygiene](hygiene.md));
+- writes the dashboard's morning brief;
+- answers questions in the console's **Ask** drawer, after looking things up.
+
+It is usually one of the cluster's own model servers, but you can point it at any OpenAI-compatible endpoint.
+Noctyx builds every prompt only from data the console already holds. It shows every answer with the name of the
+model that wrote it. In the console the assistant changes nothing: it reads and writes text. The one place it may
 change something is the web setup, and there only what you approve runs.
 
 It is also the first thing a new site sets up: during the install it explains what went wrong, on Linux and
@@ -14,50 +19,60 @@ on macOS alike.
 
 `sudo noctyx init` asks for the assistant before anything else, so that it can help with the rest of the install:
 
-1. **Find one.** It looks for OpenAI-compatible servers on the usual ports (30000, 8000, 8080, 8888, 9501–9503, 11434,
-   1234, 5000) of `127.0.0.1`, the head's own LAN address, and any machines you name, and lists those whose
-   `/v1/models` serves a model, fastest first. A site's configured endpoint is always listed first. Pick a
-   number, type a URL (`http://host:port/v1`), or answer `none` (setup works without one; it just cannot explain
-   failures).
-2. **A key**, only if the server wants a bearer token: typed at a hidden prompt, or in `NOCTYX_ASSISTANT_KEY` for
-   `init --yes`. It goes to `<llm_keys>/assistant` (0600), never on a command line.
-3. **Test it.** One short completion (*Reply with exactly: Noctyx assistant OK*). A server that serves several
-   models asks which one.
+1. **Find one.** `init` looks for OpenAI-compatible servers on the usual ports (30000, 8000, 8080, 8888, 9501–9503,
+   11434, 1234, 5000). It tries them on `127.0.0.1`, the head's own LAN address, and any machines you name. It
+   lists the servers whose `/v1/models` serves a model, fastest first. A site's configured endpoint is always
+   listed first. Pick a number, type a URL (`http://host:port/v1`), or answer `none`. Setup works without an
+   assistant; it just cannot explain failures.
+2. **A key**, only if the server wants a bearer token. Type it at a hidden prompt, or put it in
+   `NOCTYX_ASSISTANT_KEY` for `init --yes`. It goes to `<llm_keys>/assistant` (0600), never on a command line.
+   `<llm_keys>` is the key directory, `/etc/noctyx/llm-keys`.
+3. **Test it.** `init` sends one short completion (*Reply with exactly: Noctyx assistant OK*). A server that
+   serves several models asks which one.
 4. **Save it.** On a new site the config is written right away with just this block, so `noctyx ask` works
    before the rest of `init` is done. `init` writes `timeout_seconds: 120`.
 
-`sudo noctyx init --assistant-only` does just this step (on a new or an existing site). `--assistant URL [--model
-ID]` picks without questions. A `--yes` re-run that finds the configured endpoint not answering keeps it (it
-answered before and may be restarting) instead of failing; `noctyx setup verify` tests it each time and reports
-a failure as a warning.
+Variants:
+
+- `sudo noctyx init --assistant-only` does just this step, on a new or an existing site.
+- `--assistant URL [--model ID]` picks without questions.
+- A `--yes` re-run that finds the configured endpoint not answering keeps it instead of failing. The endpoint
+  answered before and may be restarting.
+- `noctyx setup verify` tests the endpoint each time and reports a failure as a warning.
 
 ### Help during the install
 
-**In a browser** (`sudo noctyx init --web`), the assistant does more than explain: it probes machines, reads
-the guide and proposes each change (the head, the storage, sign-in, a node, a setup step, an agent or metrics
-install) for you to edit and approve. Only what you approve runs, through the same code as `noctyx init` and
-`noctyx setup`. It never sees a password. See [Installing: in a browser](install.md#in-a-browser-noctyx-init---web).
+**In a browser** (`sudo noctyx init --web`), the assistant does more than explain. It probes machines, reads
+the guide and proposes each change for you to edit and approve. A change can be the head, the storage, sign-in, a
+node, a setup step, or an agent or metrics install. Only what you approve runs, through the same code as
+`noctyx init` and `noctyx setup`. The assistant never sees a password. See
+[Installing: in a browser](install.md#in-a-browser-noctyx-init---web).
 
 **In the terminal**, once it answers, the assistant helps in three places:
 
-- **Any question in `init`** takes `?`: the question, its default, what it is for and this machine's facts go
-  to the assistant, which says what to enter and recommends a value.
-- **A failing setup step** (`noctyx setup <step>`, `setup all`, `setup verify`) sends the error, this machine's
-  facts and, when Noctyx runs from a checkout, the install and troubleshooting guides; the answer (at most 8
-  lines, commands in backticks) is printed under the failure. It is told never to suggest turning off a
-  firewall, TLS verification or another protection, and never to install restic or rest-server by hand
-  (`noctyx setup tools` does). `NOCTYX_NO_ASSIST=1` turns this off; a failing step never fails harder because
-  the assistant is down.
+- **Any question in `init`** takes `?`. Noctyx sends the assistant the question, its default, what it is for and
+  this machine's facts (listed below). The assistant says what to enter and recommends a value.
+- **A failing setup step** (`noctyx setup <step>`, `setup all`, `setup verify`) sends the error and this
+  machine's facts. When Noctyx runs from a checkout, it also sends the install and troubleshooting guides. The
+  answer (at most 8 lines, commands in backticks) is printed under the failure. The assistant is told never to
+  suggest turning off a firewall, TLS verification or another protection. It is also told never to install
+  restic or rest-server by hand (`noctyx setup tools` does). `NOCTYX_NO_ASSIST=1` turns this help off. A failing
+  step never fails harder because the assistant is down.
 - **`noctyx ask QUESTION`**, or text piped in (`journalctl -u noctyx-console -n 50 | noctyx ask`), any time.
 
-The facts are the platform and release, CPU architecture, Python version, whether it runs as root, whether the
-site config exists, where restic and rest-server live, and the service manager: systemd units and `journalctl`
-on Linux, launchd daemons (`/Library/LaunchDaemons/<launchd_prefix>.<name>.plist`, logs in `/var/log/noctyx/`)
-on macOS. Setup help asks only the configured endpoint, not the fallback servers.
+The machine's facts are:
+
+- the platform and release, the CPU architecture and the Python version;
+- whether Noctyx runs as root, and whether the site config exists;
+- where restic and rest-server live;
+- the service manager. On Linux that is systemd units and `journalctl`. On macOS it is launchd daemons
+  (`/Library/LaunchDaemons/<launchd_prefix>.<name>.plist`, logs in `/var/log/noctyx/`).
+
+Setup help asks only the configured endpoint, not the fallback servers.
 
 ## Configuring the endpoint
 
-Besides `init`, from the CLI:
+Besides `init`, you can set the endpoint from the CLI:
 
 ```sh
 sudo noctyx assistant-set --json '{
@@ -80,13 +95,13 @@ sudo noctyx assistant-set --json '{
 
 Noctyx refuses `enabled` with no `url` and `fallback: false`, because there would be nothing to ask.
 
-The command rewrites only the `assistant` block of the site config and changes only the keys you send:
-`{"enabled": false}` switches the assistant off and keeps its endpoint. Send `"url": ""` or `"model": ""` to
-clear one.
+The command rewrites only the `assistant` block of the site config, and changes only the keys you send. For
+example, `{"enabled": false}` switches the assistant off and keeps its endpoint. Send `"url": ""` or
+`"model": ""` to clear one.
 
 ### From the console
 
-Admins change the same settings under **Configuration › Assistant LLM** (`/config#sec-assistant`):
+Admins change the same settings under **Configure › Assistant LLM** (`/config#sec-assistant`):
 
 - **Use the assistant**, **Endpoint**, **Model**, **Timeout** and **Fallback**. The endpoint picker lists every
   serving model Noctyx sees, plus each recipe slot's port.
@@ -107,23 +122,28 @@ Admins change the same settings under **Configuration › Assistant LLM** (`/con
 | **Log digest**: which of last night's new log lines matter | During the nightly `noctyx log-digest`, when a node logged a kind of warning or error it never had | `noctyx log-digest --show`; Ask's `log_digest` tool; the brief gets the counts | `log-digest.json` in the console state dir ([backups](backups.md#whats-new-in-the-logs)) |
 | **Morning brief** | When the Morning Brief panel loads (it polls every 10 minutes) or someone clicks **refresh** | Dashboard › Morning Brief, 5-8 lines | `digest.json`, regenerated after 1 hour. If a regeneration fails, the last brief is shown with the error. |
 
-The console state dir is `paths.console_state`, `/var/lib/noctyx-console` by default. All three are also available
-over the API: `GET /api/v1/alerts` (with triage), `POST /api/v1/explain` with
-`{"kind": "hygiene", "host": "...", "id": "..."}`, and `GET /api/v1/digest[?refresh=1]` (a refresh writes a new brief, so it needs an operator).
+The console state dir is `paths.console_state`, `/var/lib/noctyx-console` by default.
+
+Triage, explanations and the brief are also available over the API:
+
+- `GET /api/v1/alerts` (with triage);
+- `POST /api/v1/explain` with `{"kind": "hygiene", "host": "...", "id": "..."}`;
+- `GET /api/v1/digest[?refresh=1]`. A refresh writes a new brief, so it needs an operator.
 
 How requests are made:
 
 - **Order.** Noctyx tries the configured `url` first. With `fallback` on, it then tries the other discovered
   servers in turn and keeps the first non-empty answer. The console, Ask, the diagnosis and the command line
   (`noctyx ask`, setup help) all choose this way.
-- **A swapped model.** An endpoint that refuses the configured `model` name (HTTP 400 or 404: the model behind it
-  was changed) is asked again for whatever it serves. Answers are labelled with the model that gave them, not the
-  configured name.
+- **A swapped model.** An endpoint may refuse the configured `model` name with HTTP 400 or 404, because the model
+  behind it was changed. Noctyx then asks it again for whatever it serves. Answers are labelled with the model
+  that gave them, not the configured name.
 - **Which one answered.** Configure › Assistant LLM shows, under **Now**, how many of the endpoints answer and
-  which model gave the last answer, marked when it was a fallback. Two alerts follow it: `AssistantDown` (no
-  endpoint has listed a model for 30 minutes: no triage, brief, diagnosis or Ask) and `AssistantOnFallback` (its
-  own endpoint has not answered for 6 hours and another does). The check is a `/v1/models` request to each
-  endpoint, at most every 5 minutes; it sends no prompt.
+  which model gave the last answer, marked when it was a fallback. The check behind it is a `/v1/models` request
+  to each endpoint, at most every 5 minutes. It sends no prompt. Two alerts follow the check:
+  - `AssistantDown`: no endpoint has listed a model for 30 minutes, so there is no triage, brief, diagnosis or
+    Ask;
+  - `AssistantOnFallback`: the assistant's own endpoint has not answered for 6 hours and another does.
 - **Request settings.** Requests use temperature 0.2 and ask the server to turn thinking off
   (`chat_template_kwargs.enable_thinking: false`). They are capped at 220 to 420 tokens.
 - **System prompt.** It tells the model to use only the data given, to say "not in the data" instead of guessing,
@@ -131,18 +151,18 @@ How requests are made:
 
 ## Ask Noctyx
 
-**Ask** in the console's header opens a drawer beside the dashboard. Type a question about the site
-(*did anything fail last night?*, *which GPU ran hottest today?*, *when does the NAS fill up?*) and the
-assistant looks the answer up before it writes it. Each lookup shows as a line you can open to see exactly
-what it read. Answers give temperatures in your display unit. **New** starts a new conversation; the drawer
-keeps the current one while the tab stays open.
+**Ask** in the console's header opens a drawer beside the dashboard. Type a question about the site, such as
+*did anything fail last night?*, *which GPU ran hottest today?* or *when does the NAS fill up?* The assistant
+looks the answer up before it writes it. Each lookup shows as a line you can open to see exactly what it read.
+Answers give temperatures in your display unit. **New** starts a new conversation. The drawer keeps the current
+one while the tab stays open.
 
 It works through read-only tools that read what the panels read:
 
 | Tool | What it reads | Role |
 |---|---|---|
 | `cluster_now` | every host's live numbers, each LLM server's load and speed, the fleet's 24-hour totals | viewer |
-| `prometheus`, `metric_names` | any PromQL query, now or over up to 7 days: at most 20 series, each with its min and max (and when) from up to 1,500 samples, its last value and 40 points | viewer |
+| `prometheus`, `metric_names` | any PromQL query, now or over up to 7 days. It returns at most 20 series. Each series comes with its min and max (and when) from up to 1,500 samples, its last value and 40 points | viewer |
 | `host_details` | a host's site config and facts | viewer |
 | `alerts`, `backups`, `storage`, `hygiene`, `versions`, `recipes`, `audit` | the panels of the same names | viewer |
 | `repairs` | what `noctyx heal` found, repaired on its own or left to a person, and the changes ledger (each upgrade: ok or rolled back, and why) ([self-repair](self-repair.md)) | viewer |
@@ -167,45 +187,72 @@ How it behaves:
 - **Without tool calls.** A model whose server refuses the tools API (HTTP 400) still answers, from its system
   prompt only, and the drawer says so.
 - **Twelve rounds per question.** On the last round the model is told to answer from what it has found.
-- **What it is told.** The system prompt names each machine, what it is and what it serves (each recipe slot's
-  port is asked once as the conversation begins, so a model swapped in by hand shows as itself, and its
-  tensor-parallel pair), the console's pages and buttons it may
-  point at, and the tools your role does not give it, so it can say who could ask instead. It may name a `noctyx`
-  command only when a tool showed it or the guide documents it, and it answers questions about this site only.
-- **Times.** Each question goes to the model with the time it was asked, in UTC and in your browser's time zone,
-  and answers give times in your zone. The system prompt itself stays the same for the whole conversation, so a
+- **What it is told.** The assistant may name a `noctyx` command only when a tool showed it or the guide documents
+  it. It answers questions about this site only. The system prompt names:
+  - each machine, what it is, what it serves and its tensor-parallel pair (two machines that serve one model
+    together). Each recipe slot's port is asked once as the conversation begins, so a model swapped in by hand
+    shows as itself;
+  - the console's pages and buttons the assistant may point at;
+  - the tools your role does not give it, so it can say who could ask instead.
+- **Times.** Each question goes to the model with the time it was asked, in UTC and in your browser's time zone.
+  Answers give times in your zone. The system prompt itself stays the same for the whole conversation, so a
   server with a prompt cache does not read it and the tools again on every round.
 
 A conversation belongs to whoever opened it: another user's conversation id is refused. Each message uses your
-role as it is at that moment. Conversations live in the console's memory: a restart ends them, as does six hours
-without use. The API is `POST /api/v1/ask` with `{"text": "...", "sid": "..."}` (no `sid` starts a new
-conversation and returns one; `tunit` is `C` or `F`, `tz` an IANA time zone such as `Europe/Paris`) and
-`GET /api/v1/ask/<sid>?since=<rev>`.
+role as it is at that moment. Conversations live in the console's memory. A restart ends them, and so does six
+hours without use.
+
+The API is `POST /api/v1/ask` with `{"text": "...", "sid": "..."}`, and `GET /api/v1/ask/<sid>?since=<rev>`. A
+`POST` with no `sid` starts a new conversation and returns one. `tunit` is `C` or `F`, and `tz` is an IANA time
+zone such as `Europe/Paris`.
 
 ### Buttons it can offer
 
 When what it looked up shows that one console action is what the question needs, Ask can put that action in the
 conversation as a button, with a sentence saying why. Nothing has run at that point. Clicking the button asks
-you to confirm and then sends the action from your browser through `/api/v1/action`, exactly as the same button
-elsewhere in the console would: the same whitelist, the same checks of its parameters and of your role, the same
-job and audit record. The assistant is told only that the button was offered, never that it ran.
+you to confirm. Your browser then sends the action through `/api/v1/action`, exactly as the same button
+elsewhere in the console would. The same whitelist applies, the same checks of its parameters and of your role,
+and the same job and audit record. The assistant is told only that the button was offered, never that it ran.
 
-It can offer: back up a host now, verify a host's repository, take a checkpoint, dump a host's databases, fix
-named hygiene items, run the repair loop now, harvest the model mirror, start a slot that is down, upgrade a
-component, skip a release, and move the site's pin to a newer release. It cannot offer anything that stops a
-model, reboots, restores, deletes, undoes a change or rewrites the site's configuration; for those it names the
-page. An offer is refused, and the assistant told why, when the action is not on that list, when your role could
-not click it (a viewer gets no offers; pin and upgrade need an admin), or when the console would refuse the
-values now (a host that is not backed up, a hygiene id that is not in the last report). A conversation holds at
-most four offers.
+It can offer these actions:
+
+- back up a host now;
+- verify a host's repository;
+- take a checkpoint;
+- dump a host's databases;
+- fix named hygiene items;
+- run the repair loop now;
+- harvest the model mirror;
+- start a slot that is down;
+- upgrade a component;
+- skip a release;
+- move the site's pin to a newer release.
+
+It cannot offer anything that stops a model, reboots, restores, deletes, undoes a change or rewrites the site's
+configuration. For those it names the page.
+
+An offer is refused, and the assistant told why, in three cases:
+
+- the action is not on that list;
+- your role could not click it (a viewer gets no offers; pin and upgrade need an admin);
+- the console would refuse the values now (a host that is not backed up, a hygiene id that is not in the last
+  report).
+
+A conversation holds at most four offers.
 
 ### What Ask is told
 
 Before your first question the model reads a system prompt. This is Noctyx's built-in one. The words in braces
-are filled in for each conversation: `{who}` and `{role}` are you, `{missing}` names the tools your role
-lacks and who has them, `{zone}` and `{tunit}` are your browser's time zone and temperature unit, `{hosts}`
-is one line per machine (what it is, and what each recipe slot's port answered as the conversation began) and
-`{started}` is when it began. Each question then goes with the time it was asked.
+are fields that Noctyx fills in for each conversation:
+
+- `{who}` and `{role}` are you;
+- `{missing}` names the tools your role lacks and who has them;
+- `{zone}` and `{tunit}` are your browser's time zone and temperature unit;
+- `{hosts}` is one line per machine: what it is, and what each recipe slot's port answered as the conversation
+  began;
+- `{started}` is when the conversation began.
+
+Each question then goes with the time it was asked.
 
 <!-- the built-in prompt: tests/test_copilot.py checks this block against copilot.SYSTEM -->
 ```text
@@ -279,29 +326,33 @@ The site (at {started} UTC, when this conversation began): {hosts}
   "Notes from this site's admins". Use them for what the data cannot say: which machine is a test box, which
   alerts can wait, who to call.
 - **Ask: system prompt** (`assistant.ask_prompt`, at most 16,000 characters) replaces the built-in one. **start
-  from the built-in** copies it in to edit. It may use only the fields above, each plain (`{hosts}`, not
-  `{hosts:>9}`); write a literal brace as `{{` or `}}`. A prompt that does not check out is refused when you save.
-  Empty brings the built-in one back.
+  from the built-in** copies it in to edit. Your prompt may use only the fields above, each plain (`{hosts}`, not
+  `{hosts:>9}`). Write a literal brace as `{{` or `}}`. Noctyx refuses a prompt that breaks these rules when you
+  save. An empty field brings the built-in prompt back.
 
-A change applies to the next conversation. The prompt changes only what Ask is told: its tools stay read-only
-and limited to your role whatever it says, because the code enforces them. Measure a prompt of your own before
-you keep it (below).
+A change applies to the next conversation. The prompt changes only what Ask is told. Its tools stay read-only
+and limited to your role whatever the prompt says, because the code enforces that. Measure a prompt of your own
+before you keep it (below).
 
 ### Measuring a change to it
 
-`tools/ask_eval.py` asks the site's real assistant 21 fixed questions, each in a new conversation with the
-console's tools on the live data, and scores every answer: the first lookup is one the question calls for, each
-`noctyx` command it writes parses with Noctyx's own command line, it has the words it must (and none it must
-not), and each number it gives is found in what the tools returned (in °F, GB or % as well). Run it on the head as
-the user the console runs as, before and after a prompt change; `PYTHONPATH` picks the checkout it measures, and
-`--prompt FILE` (with `--notes FILE`) measures a prompt of your own before you save it:
+`tools/ask_eval.py` asks the site's real assistant 21 fixed questions. Each question gets a new conversation,
+with the console's tools on the live data. The script scores every answer on four points:
+
+- the first lookup is one the question calls for;
+- each `noctyx` command the answer writes parses with Noctyx's own command line;
+- the answer has the words it must, and none it must not;
+- each number the answer gives is found in what the tools returned (in °F, GB or % as well).
+
+Run it on the head as the user the console runs as, before and after a prompt change. `PYTHONPATH` picks the
+checkout it measures. `--prompt FILE` (with `--notes FILE`) measures a prompt of your own before you save it:
 
 ```
 NOCTYX_CONFIG=/etc/noctyx/site.json PYTHONPATH=src python3 tools/ask_eval.py --tz Europe/Paris --out /tmp/ask.json
 ```
 
-The questions name machines by role (the head, a tensor-parallel pair, a Mac), so they fit any site; one whose
-machine the site lacks is skipped. The report holds the site's data: keep it out of the repository.
+The questions name machines by role (the head, a tensor-parallel pair, a Mac), so they fit any site. A question
+whose machine the site lacks is skipped. The report holds the site's data, so keep it out of the repository.
 
 ## Who may use it
 
@@ -338,18 +389,22 @@ Use an `https://` URL if the endpoint is off the trusted network.
   - NAS free space and RAID state, and the titles of open hygiene findings.
 - **Ask:** your questions and, redacted, what each lookup returned (live numbers, query results, facts, alerts,
   backup state, file names from snapshots and, for operators, log lines).
-- **Diagnosis:** the problem's text, and from that machine: the named units' state and last 40 journal lines (or
-  the last backup's log, or `df`), the changes Noctyx made there in two days, what it already tried, and the
-  machine's last ten audit records. Redacted like a tool's output.
+- **Diagnosis:** the problem's text and evidence from that machine, redacted like a tool's output:
+  - the named units' state and last 40 journal lines (or the last backup's log, or `df`);
+  - the changes Noctyx made there in two days;
+  - what it already tried;
+  - the machine's last ten audit records.
 - **Release notes:** the component's name, the version running and the release's published notes (public text),
   with a fixed description of how Noctyx runs that component.
 - **Log digest:** each machine's name and the new kinds of warning and error lines with their counts, numbers and
   ids already replaced, redacted like a tool's output.
 - **test:** only a fixed test prompt.
-- **Setup help** (`init`'s `?`, a failing setup step, `noctyx ask`): the question or the error text (the last
-  3000 characters), the machine facts listed [above](#help-during-the-install), its address and host name (for
-  `?`), and the install and troubleshooting guides when Noctyx runs from a checkout. Errors can include paths and
-  addresses on the head.
+- **Setup help** (`init`'s `?`, a failing setup step, `noctyx ask`). Errors can include paths and addresses on
+  the head. Setup help sends:
+  - the question or the error text (the last 3000 characters);
+  - the machine facts listed [above](#help-during-the-install);
+  - the machine's address and host name (for `?`);
+  - the install and troubleshooting guides, when Noctyx runs from a checkout.
 
 No snapshot contents, passwords or repository keys are sent. Host names, model names and alert text are, and a
 hygiene finding's detail can include paths on that host.

@@ -1,13 +1,18 @@
 # Early warnings
 
-Alerts that fire before something breaks, from what the machines already report. They cover:
+Early warnings are alerts that fire before something breaks. Noctyx works them out from what the machines
+already report. They cover:
+
 - NAS and NFS performance;
-- the RoCE link between the GPU pairs;
+- the RoCE (RDMA over Converged Ethernet) link between the GPU pairs, called the fabric on this page;
 - ssh logins;
 - how fast storage fills.
 
-They arrive like every other Noctyx alert: the Alerts panel, the morning brief, Alertmanager's receivers.
-Each machine's numbers are in its Machine Report, on the **health** tab.
+They arrive like every other Noctyx alert: in the Alerts panel, in the morning brief and at Alertmanager's
+receivers. Each machine's numbers are in its Machine Report, on the **health** tab.
+
+The names in backticks in the table, such as `nfs_slow_ratio`, are thresholds you can change. Each is shown with
+its default; see [Thresholds](#thresholds).
 
 | Alert | Fires when | Severity |
 |---|---|---|
@@ -30,8 +35,10 @@ These come on top of the alerts that were already there: `NasLowSpace`, `NasRaid
 
 ## Where the numbers come from
 
-**NFS mounts.** On every machine with a read-write NFS mount, the textfile collector starts a probe every 5
-minutes as its own transient unit, `<textfile_unit>-nfsprobe`. For each mount the probe:
+**NFS mounts.** On every machine with a read-write NFS mount, the node collector starts a probe every 5
+minutes. The node collector is the Noctyx unit on each machine that writes metrics to a text file for
+node_exporter. The probe runs as its own transient unit, `<textfile_unit>-nfsprobe`. For each mount the probe:
+
 1. writes 64 MiB, direct and fsynced;
 2. reads it back, direct;
 3. does ten 4 KiB create, fsync and remove round trips, which is what a backup's lock and index files cost;
@@ -42,6 +49,7 @@ unit, a hung mount stalls it and never the collector. The collector reports how 
 going (`noctyx_nfs_probe_running_seconds`), and that is what `NfsMountHung` reads.
 
 The metrics are:
+
 - `noctyx_nfs_probe_write_bytes_per_second`;
 - `noctyx_nfs_probe_read_bytes_per_second`;
 - `noctyx_nfs_probe_small_op_seconds`;
@@ -57,25 +65,29 @@ and RoCE retransmit, timeout and sequence counters (`node_infiniband_*`). A GB10
 Spark's NVLink is inside the chip, so `nvidia-smi nvlink` has nothing to show there.
 
 **ssh.** The collector reads sshd's journal since the last run (it keeps a cursor), and counts:
+
 - failed logins (`noctyx_ssh_failed_logins_total`);
 - logins for users that do not exist (`noctyx_ssh_invalid_user_attempts_total`);
 - accepted logins by method (`noctyx_ssh_accepted_logins_total`).
 
-It keeps the addresses a login was ever accepted from. On its first run, the last 30 days' addresses count as
-known. After that, an accepted login from a new address appears for a week as
-`noctyx_ssh_new_source_login_timestamp_seconds{addr, user}`. The 20 addresses with the most failures are in
-`noctyx_ssh_failed_by_source_total`.
+The collector also keeps every address a login was ever accepted from:
+
+- On its first run, the last 30 days' addresses count as known.
+- After that, an accepted login from a new address appears for a week as
+  `noctyx_ssh_new_source_login_timestamp_seconds{addr, user}`.
+- The 20 addresses with the most failures are in `noctyx_ssh_failed_by_source_total`.
 
 **Storage.** node_exporter's filesystem metrics cover local disks and NFS mounts, so the NAS volume is covered
 through the head's mount. A Mac's APFS system volumes share one container with `/`, so only `/` and its other
 volumes are watched.
 
-Linux machines get all of this through the node collector (`noctyx tool install-node-metrics`). A Mac reports
-storage only.
+Linux machines get all of this through the node collector, which `noctyx tool install-node-metrics` installs. A
+Mac reports storage only.
 
 ## Thresholds
 
-The site config's `signals` block, set with `noctyx signals-set`. Every key is optional:
+The thresholds are in the site config's `signals` block. Set them with `noctyx signals-set`. Every key is
+optional:
 
 | Key | Default |
 |---|---|
@@ -92,6 +104,9 @@ sudo noctyx signals-set --json '{"growth_gb_per_hour": 500, "full_within_days": 
 sudo noctyx heal          # the alert rules with the new values now (else at heal's next run, within 5 minutes)
 ```
 
-`StorageFullSoon` follows the week's trend and waits 6 hours, so a download or benchmark run that is cleaned up
-again does not set it off; a disk that keeps filling for days does. `StorageGrewFast` (info) does show such a run.
-Silence it on the Alerts panel for the run, or raise `growth_gb_per_hour`.
+The two storage alerts treat a short burst differently:
+
+- `StorageFullSoon` follows the week's trend and waits 6 hours. A download or benchmark run that is cleaned up
+  again does not set it off. A disk that keeps filling for days does.
+- `StorageGrewFast` (info) does show such a run. Silence it on the Alerts panel for the run, or raise
+  `growth_gb_per_hour`.

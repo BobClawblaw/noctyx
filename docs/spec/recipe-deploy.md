@@ -2,9 +2,9 @@
 
 Status: draft for comment. License of this document: CC-BY-4.0 — anyone may implement it.
 
-A recipe is a repository that serves one model on specific hardware. This section tells any deployer
-(Noctyx, a script, a person) how to build it, start it, stop it and know it is healthy, without
-reading the README.
+A recipe is a repository that serves one model on specific hardware. The `[deploy]` section of its
+`recipe.toml` tells any deployer (Noctyx, a script, a person) how to build it, start it, stop it and
+know it is healthy. The deployer does not need to read the README.
 
 ```toml
 [deploy]
@@ -41,9 +41,13 @@ description = "RDMA device(s) for NCCL"
 example = "rocep1s0f1"
 ```
 
+Noctyx deploys a recipe with this section as its `spec` kind. See
+[Recipe kinds](../guide/recipes.md#recipe-kinds) in the recipes guide.
+
 ## Rules
 
-1. `start` and `stop` are idempotent. `stop` on a stopped recipe exits 0.
+1. `start` and `stop` are idempotent: running one twice gives the same result as running it once.
+   `stop` on a stopped recipe exits 0.
 2. `prepare` never touches the GPU and never writes into files a running server reads.
 3. `start` reads settings from the environment (or `.env` in the checkout); it never prompts.
 4. A recipe that pins weights pins a commit revision, not a branch.

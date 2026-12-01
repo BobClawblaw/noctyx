@@ -1,22 +1,33 @@
 # Recipes
 
-A recipe is a git repository that serves one model on specific hardware. Noctyx deploys catalog recipes onto
-GPU **slots**: it checks out a pinned commit and builds it while the current model keeps serving, then switches
-under the slot's GPU lock, waits for the health check, and switches back on its own if the new deployment does
-not come up. This page covers slots, the catalog, the three recipe kinds, the `recipe-*` commands, discovery of
-public recipes on GitHub, and the console's Recipes page. The draft recipe format is in
+A recipe is a git repository that serves one model on specific hardware. Noctyx deploys recipes from its catalog
+onto GPU **slots**. A deploy works like this:
+
+1. Noctyx checks out a pinned commit and builds it while the current model keeps serving.
+2. It switches to the new deployment under the slot's GPU lock. This is a lock file that makes jobs take turns
+   on the GPU.
+3. It waits for the health check.
+4. If the new deployment does not come up, it switches back on its own.
+
+This page covers slots, the catalog, the four recipe kinds, the `recipe-*` commands, discovery of public recipes
+on GitHub, and the console's Recipes page. The draft recipe format is in
 [the recipe deploy spec](../spec/recipe-deploy.md).
 
-All `noctyx` commands run as root on the head node. `recipe-deploy`, `recipe-stop`, `recipe-start` and
-`recipe-rollback` run as detached systemd jobs and stream their log. `--foreground` keeps the job in the current
-process, and `--no-follow` starts it and returns.
+Run all `noctyx` commands as root on the head node, the machine that runs Noctyx. `recipe-deploy`, `recipe-stop`,
+`recipe-start` and `recipe-rollback` run as detached systemd jobs and stream their log. `--foreground` keeps the
+job in the current process. `--no-follow` starts the job and returns.
 
 ## Slots
 
-A slot is one GPU box, or the head and worker of a tensor-parallel pair. A slot serves one recipe at a time on a
-fixed port. Every recipe kind deploys as a systemd unit, so a slot is always a **Linux** box. A Mac can run its own
-LLM servers, which `llm-discover` finds and the console shows, but it is never a slot. The Noctyx head that drives
-the slots can be Linux or a Mac: it reaches each slot over ssh. Slots live in the site config under `recipes.slots`:
+A slot is one GPU box, or the head and worker of a tensor-parallel (TP) pair: two machines that serve one model
+together. A slot serves one recipe at a time on a fixed port.
+
+Every recipe kind deploys as a systemd unit, so a slot Noctyx deploys to is always a **Linux** box. A Mac can run
+its own LLM servers, which `llm-discover` finds and the console shows. Noctyx never deploys to a Mac, but it can
+watch one (see [Watch-only slots](#watch-only-slots)). The Noctyx head that drives the slots can be Linux or a
+Mac: it reaches each slot over ssh.
+
+Slots live in the site config under `recipes.slots`:
 
 ```json
 "recipes": {
@@ -42,16 +53,19 @@ the slots can be Linux or a Mac: it reaches each slot over ssh. Slots live in th
 | `root` | Where checkouts go on the head. | `recipes.root`, else `~/.local/share/noctyx/recipes` |
 | `env` | Environment for every deployment on this slot. | `{}` |
 | `cluster` | Settings merged into a `spark` recipe's `cluster.toml` (the slot's `port` is always added). | `{}` |
-| `script_env` | Settings written to a `script` recipe's `.env`. | `{}` |
+| `script_env` | Settings written to a `script` recipe's `.env`. A `spec` recipe's settings start from them too. | `{}` |
 | `adopt` | `{"unit": "...", "name": "...", "spark_dir": "..."}`: what the slot served before Noctyx. See [Adopted deployments](#adopted-deployments). | none |
 
-Other `recipes` keys: `root` (default checkout root), `hf_mirror` (set `false` to stop deployments from getting
-`HF_ENDPOINT`; default `true`), and `harness_dir` (where discovery reads measured speeds; default
-`/srv/recipe-harness`).
+Other `recipes` keys:
 
-The deployment runs as the slot user. That is the head host's `ssh_user`, else `server.ssh.user`. Its checkouts are
-at `<root>/<recipe>/<first 12 of the sha>`. Its unit is `noctyx-recipe-<slot>.service` (prefix from
-`paths.recipe_unit_prefix`).
+- `root`: the default checkout root.
+- `hf_mirror`: set it to `false` to stop deployments from getting `HF_ENDPOINT`. Default `true`.
+- `harness_dir`: where discovery reads measured speeds. Default `/srv/recipe-harness`.
+
+The deployment runs as the slot user. That is the head host's `ssh_user`, else `server.ssh.user`.
+
+- Its checkouts are at `<root>/<recipe>/<first 12 of the sha>`.
+- Its unit is `noctyx-recipe-<slot>.service` (prefix from `paths.recipe_unit_prefix`).
 
 ## The catalog
 
@@ -79,23 +93,51 @@ sudo noctyx recipe-catalog --name qwen-27b --remove
 | name (`--name`) | Lowercase letters, digits, `.` and `-`, up to 48 characters |
 | `repo` | An `https://` or `ssh://` git URL |
 | `ref` | A branch, tag or commit sha (default `main`). It is resolved to a commit with `git ls-remote` when you deploy. |
-| `kind` | `spark`, `systemd` or `script` |
+| `kind` | `spark`, `systemd`, `script` or `spec` (see [Recipe kinds](#recipe-kinds)) |
 | `slots` | One or more slot names from `recipes.slots` |
 | `env` | Object of `UPPER_CASE` names. The recipe's environment, on top of the slot's `env`. |
 | `overrides` | `spark` only: `{section: {key: value}}` merged into `cluster.toml` |
-| `prepare` | `script` only: a one-line command run in the checkout while the old model serves (build, download), in place of `scripts/prepare.sh`; `false` runs nothing |
+| `prepare` | `script` only. A one-line command that Noctyx runs in the checkout while the old model serves (a build or a download). It replaces `scripts/prepare.sh`. `false` runs nothing. |
 
-Other fields are dropped.
+Noctyx drops any other field.
 
 ## Recipe kinds
 
-Noctyx does not read `[deploy]` from `recipe.toml` yet. It drives a checkout by the files the kind names:
+There are four kinds. Noctyx drives a checkout by the files its kind names. Only the `spec` kind reads the
+`[deploy]` table in `recipe.toml` ([spec v0](../spec/recipe-deploy.md)).
 
-| Kind | Repository provides | Prepare (old one still serving) | Serve (`noctyx-recipe-<slot>.service`) |
-|---|---|---|---|
-| `systemd` | `setup.sh` and `serve.sh`, both executable | `./setup.sh` with the environment below | `Type=simple`, `ExecStart=<dir>/serve.sh`, restart on failure, log in `<dir>/serve.log` |
-| `spark` | A `spark` Python package (`python3 -m spark …`) | `spark validate`. Then `spark image` if the head has at least 40 GiB free, and the weights download unless they share a cache folder with what serves now | `Type=oneshot`: `python3 -m spark up` / `python3 -m spark down` |
-| `script` | `start.sh` and `stop.sh`, both executable | Both exist. If `start.sh` mentions `DRY_RUN`, it runs once with `DRY_RUN=1` and must pass. If it runs `docker`, the slot's user must be able to reach the daemon. Then the catalog's `prepare`, or without one `scripts/prepare.sh` when `start.sh` uses it and the head has at least 40 GiB free. | `Type=oneshot`: `ExecStart=start.sh`, `ExecStop=stop.sh` |
+| Kind | Repository provides | Serve (`noctyx-recipe-<slot>.service`) |
+|---|---|---|
+| `systemd` | `setup.sh` and `serve.sh`, both executable | `Type=simple`, `ExecStart=<dir>/serve.sh`, restart on failure, log in `<dir>/serve.log` |
+| `spark` | A `spark` Python package (`python3 -m spark …`) | `Type=oneshot`: `python3 -m spark up` / `python3 -m spark down` |
+| `script` | `start.sh` and `stop.sh`, both executable | `Type=oneshot`: `ExecStart=start.sh`, `ExecStop=stop.sh` |
+| `spec` | `recipe.toml` with a valid `[deploy]` table | `Type=oneshot`: the table's `start` and `stop` commands |
+
+The prepare step runs while the old model still serves. What it does depends on the kind. "Free memory" below
+is the available memory on the slot's head.
+
+- **systemd:** Noctyx runs `./setup.sh` with the environment below.
+- **spark:**
+  1. Noctyx runs `spark validate`.
+  2. It runs `spark image` if the head has at least 40 GiB of free memory. With less, the image builds during
+     the switch.
+  3. It downloads the weights, unless they share a cache folder with what serves now. In that case the weights
+     update during the switch.
+- **script:**
+  1. Noctyx checks that `start.sh` and `stop.sh` both exist and are executable.
+  2. If `start.sh` mentions `DRY_RUN`, Noctyx runs it once with `DRY_RUN=1`. That run must pass.
+  3. If `start.sh` runs `docker`, Noctyx checks that the slot's user can reach the Docker daemon. If not, the
+     prepare fails and nothing is stopped.
+  4. Noctyx runs one prepare command, chosen like this:
+     - The catalog entry has a `prepare` command: Noctyx runs it. `"prepare": false` runs nothing.
+     - The entry has no `prepare`: Noctyx runs `scripts/prepare.sh`, but only when `start.sh` uses that script
+       and the head has at least 40 GiB of free memory. With less, `start.sh` prepares during the switch.
+- **spec:**
+  1. Noctyx checks that `recipe.toml` is readable and that its `[deploy]` table is valid.
+  2. It collects the settings (see below). The prepare fails if a setting the recipe marks `required` has no
+     value.
+  3. It writes the settings to `.env` in the checkout.
+  4. It runs the table's `prepare` command, if there is one.
 
 What each kind is given:
 
@@ -105,10 +147,14 @@ What each kind is given:
   `port`. Environment: slot `env`, catalog `env` and `HF_ENDPOINT`.
 - **script:** a `.env` written into the checkout from the slot's `script_env`, the catalog `env`, `PORT` and
   `HF_ENDPOINT`. The same values go into the unit's environment.
+- **spec:** a `.env` written into the checkout, with the same values in the unit's environment. The values come
+  from the slot's `script_env`, the slot `env`, the catalog `env` and `HF_ENDPOINT`, where a later source wins.
+  The slot's port goes into the variable that `port_env` names. A setting that still has no value gets its
+  `default` from `[deploy.settings]`.
 
-`HF_ENDPOINT` points at the head's [Hugging Face mirror](hf-mirror.md). Spark and script recipes get it in their
-environment, and the prepare commands of every kind run with it. It is set when `recipes.hf_mirror` is not `false`
-and `hf_mirror.port` is set in the site config.
+`HF_ENDPOINT` points at the head's [Hugging Face mirror](hf-mirror.md). Spark, script and spec recipes get it in
+their environment, and the prepare commands of every kind run with it. Noctyx sets it when `recipes.hf_mirror` is
+not `false` and `hf_mirror.port` is set in the site config.
 
 ## Deploying
 
@@ -123,33 +169,39 @@ sudo noctyx recipe-deploy --slot rtx5090 --recipe qwen-27b --prepare-only   # ch
 |---|---|
 | `--slot`, `--recipe` | Required. The recipe must list the slot in its `slots`. |
 | `--ref` | Branch, tag or commit. Default: the catalog's `ref`. |
-| `--yes` | Actually deploy. Without it (and without `--prepare-only`) the plan is printed and the exit code is 2. |
-| `--prepare-only` | Only the prepare stage. The slot keeps serving what it serves. |
-| `--wait-lock MIN` | Wait this many minutes for the GPU lock. Default 0: fail at once. |
+| `--yes` | Deploy. Without it (and without `--prepare-only`), Noctyx prints the plan and exits with code 2. |
+| `--prepare-only` | Run only the prepare stage. The slot keeps serving what it serves. |
+| `--wait-lock MIN` | Wait this many minutes for the GPU lock. The default is 0: fail at once. |
 
 What happens:
 
 1. **Plan.** Noctyx prints what the slot serves now and what stops during the switch. It refuses if the recipe or
    ref is unknown, or if another recipe job holds the slot. Each slot has its own job lock (`recipe-<slot>` in
    `/var/lock/noctyx`).
-2. **Prepare, while the current model serves.** Noctyx clones the repo at the pinned commit into a new directory,
-   checks `HEAD`, writes the config files, and runs the kind's prepare steps (see the table above). If this fails,
-   nothing was stopped.
+2. **Prepare, while the current model serves.** Noctyx clones the repo at the pinned commit into a new directory
+   and checks `HEAD`. It writes the config files and runs the kind's prepare steps (see
+   [Recipe kinds](#recipe-kinds)). If this fails, nothing was stopped.
 3. **Switch, under the GPU lock.** Noctyx takes the slot's `lock` with `flock`. If another job holds it (a
-   benchmark, say), the exit code is 75 and nothing is stopped. Under the lock it:
-   - disables the old unit, the slot's own unit and every unit in `conflicts`, and runs the old checkout's
-     `spark down` or `stop.sh`;
-   - waits up to 120 s for the port to stop answering (exit 76 if a server Noctyx does not manage still holds it)
-     and, with `gpu_idle_check`, for the GPU to be idle (exit 77);
-   - writes `/etc/systemd/system/noctyx-recipe-<slot>.service`, enables it and starts it.
+   benchmark, say), the exit code is 75 and nothing is stopped. Under the lock, Noctyx does this in order:
+   1. It disables the old unit, the slot's own unit and every unit in `conflicts`.
+   2. It stops the old deployment from its checkout: `spark down`, `stop.sh`, or a `spec` recipe's `stop`
+      command.
+   3. It waits up to 120 s for the port to stop answering. If the port still answers, a server Noctyx does not
+      manage holds it, and the exit code is 76.
+   4. With `gpu_idle_check`, it waits for the GPU to be idle (exit 77 if it stays busy).
+   5. It writes `/etc/systemd/system/noctyx-recipe-<slot>.service`, enables it and starts it.
 4. **Health check.** The deployment is up when `/health` on the port returns `"status": "ok"` and `/v1/models` lists
-   at least one id. Noctyx gives up if the unit fails, if the unit is still inactive after 20 s, or after
-   `health_timeout_s` (exit 79).
+   at least one id. A `spec` recipe is checked on its own `health` and `models` paths, and its `start_timeout_s`
+   replaces `health_timeout_s` when it is the longer of the two. Noctyx gives up, with exit code 79, in three
+   cases:
+   - the unit fails;
+   - the unit is still inactive after 20 s;
+   - `health_timeout_s` has passed.
 5. **Automatic rollback.** If the new deployment does not come up, Noctyx switches straight back to the previous one
-   under the same lock, waiting up to 10 minutes for the lock. It prints `rolled back` or `ROLLBACK FAILED`.
+   under the same lock. It waits up to 10 minutes for the lock. It prints `rolled back` or `ROLLBACK FAILED`.
 
-Each deploy is recorded in `/etc/noctyx/state/recipes.json`, with `current`, `previous`, prepared checkouts and the
-last 30 events. It also goes to the audit log.
+Noctyx records each deploy in `/etc/noctyx/state/recipes.json`, with `current`, `previous`, prepared checkouts and
+the last 30 events. Each deploy also goes to the audit log.
 
 ## Stop, start, roll back, status
 
@@ -165,12 +217,15 @@ sudo noctyx recipe-rollback --slot rtx5090 --yes   # switch back to the previous
 - `recipe-start` does nothing if the slot already serves.
 - Noctyx keeps only one previous deployment. A rollback makes the two swap places, so a second rollback goes back to
   where you started.
-- `recipe-status` and each slot's card show who is on the slot's GPU: the processes using it with their memory,
-  who holds the slot's GPU lock and for how long, and who waits for it (read on the slot's head; command lines
-  are redacted and cut).
-- `recipe-status` warns about **drift**: the port serves models other than the ones Noctyx last started, or a
-  deployment marked serving does not answer. Self-repair's `serving` check reports a swap that has lasted 15
-  minutes, and the `NoctyxNeedsAttention` alert fires 15 minutes after that; see [A model swapped by hand](#a-model-swapped-by-hand).
+- `recipe-status` and each slot's card in the console show who is on the slot's GPU. Noctyx reads this on the
+  slot's head. Command lines are redacted and cut. You see:
+  - the processes using the GPU, with their memory;
+  - who holds the slot's GPU lock, and for how long;
+  - who waits for the lock.
+- `recipe-status` warns about **drift**. Drift means that the port serves models other than the ones Noctyx last
+  started, or that a deployment marked serving does not answer. Self-repair's `serving` check reports a swap
+  that has lasted 15 minutes. The `NoctyxNeedsAttention` alert fires 15 minutes after that. See
+  [A model swapped by hand](#a-model-swapped-by-hand).
 
 ## Adopted deployments
 
@@ -186,8 +241,8 @@ The first deploy disables the adopted unit, and the adopted unit becomes `previo
 re-enables it and starts it. For an adopted spark checkout, set `spark_dir` so the switch runs `spark down` there
 and the prepare step can tell whether the two share a weights cache.
 
-An `adopt` block with only a unit and a name tells Noctyx nothing about the models, so it cannot notice a swap;
-`recipe-status` says so. `recipe-adopt` (next) adds the models.
+An `adopt` block with only a unit and a name tells Noctyx nothing about the models, so it cannot notice a swap.
+`recipe-status` says so. `recipe-adopt` (next section) adds the models.
 
 ## A model swapped by hand
 
@@ -198,19 +253,28 @@ sudo noctyx recipe-adopt --slot rtx5090 --unit other-llm.service          # prin
 sudo noctyx recipe-adopt --slot rtx5090 --unit other-llm.service --yes
 ```
 
-It asks the slot's port which models answer and writes them, the unit and a name (`--name`, default the model
-ids) into the slot's `adopt` block. Nothing is stopped or started. The unit must exist on the slot's head, because
-Noctyx stops and starts a deployment through its unit; it is added to `conflicts`, so a later deploy disables it.
-Without `--unit` the block's present unit is kept. A deployment Noctyx made before becomes `previous`, so
-`recipe-rollback` puts it back. For a spark checkout add `--spark-dir`.
+`recipe-adopt` asks the slot's port which models answer. It writes them, the unit and a name (`--name`, default
+the model ids) into the slot's `adopt` block. Nothing is stopped or started.
+
+- The unit must exist on the slot's head, because Noctyx stops and starts a deployment through its unit.
+- Noctyx adds the unit to `conflicts`, so a later deploy disables it.
+- Without `--unit`, Noctyx keeps the block's present unit.
+- A deployment Noctyx made before becomes `previous`, so `recipe-rollback` puts it back.
+- For a spark checkout, add `--spark-dir`.
 
 ## Does it still answer the same
 
 A port that answers says nothing about what it answers. A different engine build, cache precision or weight
 file, or failing hardware, leaves `/health` and `/v1/models` as they were and changes the tokens. So Noctyx asks
-each slot's model four fixed prompts (17 × 23, the first eight primes, a sentence to repeat, and two sentences of
-free prose), greedily: temperature 0, a fixed seed, thinking off, up to 400 tokens. It keeps the replies per model and
-deployment and compares:
+each slot's model four fixed prompts:
+
+- 17 × 23;
+- the first eight primes;
+- a sentence to repeat;
+- two sentences of free prose.
+
+It asks greedily, that is, with temperature 0, a fixed seed and thinking off. Each reply may be up to 400 tokens
+long. Noctyx keeps the replies per model and deployment, and compares each new reply with the kept one:
 
 ```bash
 sudo noctyx slot-check                    # every slot
@@ -220,27 +284,35 @@ sudo noctyx slot-check --slot rtx5090 --accept    # the change was meant: these 
 
 | State | Meaning |
 |---|---|
-| `ok` | every reply is the recorded one |
-| `recorded` | the first replies for this model and deployment (after a deploy, an adopt or `--accept`): the baseline. After a deploy it also says how many differ from the previous deployment's |
-| `changed` | a reply differs from the recorded one twice in a row. A reply that differs once and matches on the second ask is counted, not reported |
-| `wrong` | a reply misses what any working model says (391, the primes, the sentence, light being scattered). A wrong reply never becomes a baseline |
-| `down`, `error` | the slot does not answer, or the request failed. The baseline stays |
+| `ok` | Every reply is the recorded one. |
+| `recorded` | These are the first replies for this model and deployment (after a deploy, an adopt or `--accept`). They become the baseline, the replies that later ones are compared with. After a deploy it also says how many differ from the previous deployment's. |
+| `changed` | A reply differs from the recorded one twice in a row. A reply that differs once and matches on the second ask is counted, not reported. |
+| `wrong` | A reply misses what any working model says (391, the primes, the sentence, light being scattered). A wrong reply never becomes a baseline. |
+| `down`, `error` | The slot does not answer, or the request failed. The baseline stays. |
 
-It runs after every deploy, start and rollback that comes up, and from the repair loop every hour
-(`recipes.answer_check_every`: a duration such as `"6h"`, or `"off"`). `recipe-status` and the slot's card show
-the last result. `changed` and `wrong` are self-repair's `answers` check: reported for a person, with the alert
-`NoctyxNeedsAttention`, and never repaired by restarting a model. The exit code is 1 when a slot is `changed` or
-`wrong`.
+The check runs:
 
-The first three prompts have one right answer, which every healthy model gives; the prose is what shows a small
+- after every deploy, start and rollback that comes up;
+- from the repair loop ([self-repair](self-repair.md)) every hour. To change that, set
+  `recipes.answer_check_every` to a duration such as `"6h"`, or to `"off"`.
+
+`recipe-status` and the slot's card show the last result. `changed` and `wrong` are self-repair's `answers`
+check. Self-repair reports them for a person, with the alert `NoctyxNeedsAttention`. It never tries to repair
+them by restarting a model. `slot-check` exits with code 1 when a slot is `changed` or `wrong`.
+
+The first three prompts have one right answer, which every healthy model gives. The prose is what shows a small
 change in the numbers behind the port. The check tells you that the replies changed, not whether the new ones
-are better: that is what a quality run measures.
+are better. A quality run measures that.
 
 ## Watch-only slots
 
-A slot with `"deploy": false` is one Noctyx reports and never switches: a server it has no unit for, such as a
-Mac's launchd job. `recipe-status` and the console show what it serves, `recipe-adopt --slot NAME --yes` records
-that (no unit needed), and a later swap is drift like on any other slot. Deploy, stop, start and rollback refuse it.
+A slot with `"deploy": false` is one Noctyx reports and never switches. Use it for a server Noctyx has no unit
+for, such as a Mac's launchd job.
+
+- `recipe-status` and the console show what the slot serves.
+- `recipe-adopt --slot NAME --yes` records what it serves (no unit needed).
+- A later swap is drift, like on any other slot.
+- Deploy, stop, start and rollback refuse the slot.
 
 ```json
 "mac": {"head": "mac-01", "port": 8888, "deploy": false}
@@ -255,23 +327,29 @@ sudo noctyx recipe-discover                  # --sort fastest (default)
 sudo noctyx recipe-discover --sort newest      # or --sort stars
 ```
 
-- **Search.** It runs unauthenticated GitHub repository searches: `tensorfold recipe` plus a few queries for each
-  kind of GPU this site's slots have (and Apple silicon when a host has `"os": "macos"`), plus `user:<owner>` for
-  each GitHub owner already in the catalog. `recipes.discover_queries` replaces the whole list. The searches are
-  spaced 6.5 s apart to stay under GitHub's limit. No token is used. Archived repos are skipped. Up to 80 results
-  for this site's hardware are kept, plus up to 20 for other hardware as context.
-- **Classify.** The hardware comes from `[deploy].hardware` in `recipe.toml` when present, otherwise from the repo
-  name, its description, and `recipe.toml`: DGX Spark (`gb10`), RTX PRO 6000, RTX 5090/5080/4090/3090, H200, H100,
-  B200, A100, L40S or Apple silicon, with a count of units (`2x`, `tp=2`, `dual`, …). Anything else is dropped. The
-  kind comes from the files on the default branch: a valid `[deploy]` table in `recipe.toml` ([spec v0](../spec/recipe-deploy.md))
-  means `spec`, `recipe.toml` with `spark/__main__.py` means `spark`, `recipe.toml` with `setup.sh` and `serve.sh`
-  means `systemd`, and `start.sh` with `stop.sh` means `script`.
+- **Search.** It runs unauthenticated GitHub repository searches. No token is used. The searches are spaced 6.5 s
+  apart to stay under GitHub's limit. Archived repos are skipped. Up to 80 results for this site's hardware are
+  kept, plus up to 20 for other hardware as context. `recipes.discover_queries` replaces the whole list of
+  queries, which by default is:
+  - `tensorfold recipe`;
+  - a few queries for each kind of GPU this site's slots have, and for Apple silicon when a host has
+    `"os": "macos"`;
+  - `user:<owner>` for each GitHub owner already in the catalog.
+- **Classify the hardware.** The hardware comes from `[deploy].hardware` in `recipe.toml` when present. Otherwise
+  it comes from the repo name, its description, and `recipe.toml`. Noctyx knows DGX Spark (`gb10`), RTX PRO 6000,
+  RTX 5090/5080/4090/3090, H200, H100, B200, A100, L40S and Apple silicon, with a count of units (`2x`, `tp=2`,
+  `dual`, …). Anything else is dropped.
+- **Classify the kind.** The kind comes from the files on the default branch:
+  - a valid `[deploy]` table in `recipe.toml` ([spec v0](../spec/recipe-deploy.md)) means `spec`;
+  - `recipe.toml` with `spark/__main__.py` means `spark`;
+  - `recipe.toml` with `setup.sh` and `serve.sh` means `systemd`;
+  - `start.sh` with `stop.sh` means `script`.
 - **Slot hardware.** Each slot's GPU is its `hw` key (e.g. `"hw": "rtx5090"`), or else what its head node's GPU
   reports (the console's facts), or else its name. Its size is `gpus`, or 2 for a slot with a `worker`, else 1.
-- **Fit.** A result fits every slot with the same GPU and the right size: a `systemd` recipe needs a one-GPU
-  slot; `spark` and `script` recipes need as many as they name. Anything else is listed with the reason, e.g.
-  "needs 4× DGX Spark (GB10); this site's DGX Spark (GB10) slots: spark-a (2×)". Every kind deploys as a systemd
-  unit, so a macOS host can be monitored but is not a slot.
+- **Fit.** A result fits every slot with the same GPU and the right size. A `systemd` recipe needs a one-GPU
+  slot. `spec`, `spark` and `script` recipes need as many as they name. Anything else is listed with the reason,
+  e.g. "needs 4× DGX Spark (GB10); this site's DGX Spark (GB10) slots: spark-a (2×)". Every kind deploys as a
+  systemd unit, so a macOS host can be monitored but is not a slot Noctyx deploys to.
 - **Speed.** A **measured** speed comes from the recipe harness ledger (`<harness_dir>/stats/*.json`, matched to
   repos through the targets' GitHub links) or from the tensorfold.dev leaderboard (matched by the repo or the model
   ids in its `recipe.toml`, on the same hardware). Without one, the first `tok/s` figure in the README counts as a
@@ -279,8 +357,8 @@ sudo noctyx recipe-discover --sort newest      # or --sort stars
 - **Ranking.** `fastest` puts measured speeds first, then claims, then unknown, newest first among equals. `newest`
   sorts by the last push, `stars` by GitHub stars.
 
-Results are saved to `/etc/noctyx/state/recipe-discover.json` for the console. Discovery adds nothing to the
-catalog and deploys nothing. The nightly run (`noctyx nightly`) runs it every day.
+Noctyx saves the results to `/etc/noctyx/state/recipe-discover.json` for the console. Discovery adds nothing to
+the catalog and deploys nothing. The nightly run (`noctyx nightly`) runs it every day.
 
 ## The console's Recipes page
 
@@ -293,9 +371,9 @@ catalog and deploys nothing. The nightly run (`noctyx nightly`) runs it every da
 
 Below the cards:
 
-- **Discover on GitHub:** results sorted by fastest, newest or stars, measured speeds tagged `measured` and README
-  figures tagged `claim`. An option shows the recipes Noctyx cannot deploy here, **search now** runs
-  `recipe-discover`, and **add** puts a fitting result into the catalog.
+- **Discover on GitHub:** the results, sorted by fastest, newest or stars. Measured speeds are tagged `measured`
+  and README figures `claim`. An option shows the recipes Noctyx cannot deploy here. **search now** runs
+  `recipe-discover`. **add** puts a fitting result into the catalog.
 - **Catalog:** the entries, a form to add one, and **remove**.
 
 Each button runs the matching CLI command, which checks everything again. Deploy, prepare, stop, start, roll back and
