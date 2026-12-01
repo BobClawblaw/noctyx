@@ -165,7 +165,7 @@ Harvest reads from every host in `hosts` that:
 | Host OS | Where it looks |
 |---|---|
 | Linux | Every path in the host's own `scan_roots`, or else in `hf_mirror.scan_roots` (default `/`) |
-| macOS | The same. Only when both are empty (`"scan_roots": []`) is the ssh user's home directory (`~`) scanned |
+| macOS | The host's own `scan_roots`, or else `hf_mirror.scan_roots` when the site config sets it. With neither, the ssh user's home directory (`~`) |
 
 The scan stays on the filesystem of each root and goes at most 7 levels deep. It skips:
 

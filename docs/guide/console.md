@@ -275,15 +275,15 @@ use `noctyx console-set`.
 - the space left on each of its own disks, one row per device, `/` first. On a Mac `/` is the data volume. Network
   shares, boot and system volumes, Time Machine snapshots and anything under 5 GB are left out.
 
-**The alerts and backups pages.** **Alerts** and **Backups** each have three levels: *Off* (0), *On* (1) and
-*Detail* (2). Only *Detail* changes the kiosk today: it adds a page.
+**The alerts and backups pages.** **Alerts** and **Backups** are each *Off* (0) or *Page* (2): *Page* adds a page to
+the kiosk. (A saved `1` from an older version counts as *Off*.)
 
 | Page | Shows | Exists when |
 |---|---|---|
-| alerts | alert summaries with their LLM triage | **Alerts** is *Detail* |
-| backups | per-host backup last run / next due / window | **Backups** is *Detail* |
+| alerts | alert summaries with their LLM triage | **Alerts** is *Page* |
+| backups | per-host backup last run / next due / window | **Backups** is *Page* |
 
-The pages are numbered in that order after the nodes (page 0). With both at *Detail*, alerts is `?page=1` and
+The pages are numbered in that order after the nodes (page 0). With both on, alerts is `?page=1` and
 backups is `?page=2`. With only one of them, that one is `?page=1`.
 
 **Fit** chooses the layout:
@@ -301,7 +301,7 @@ columns whose tiles still fit the screen.
 Any wall browser can choose its view in the URL without touching settings:
 
 - `/kiosk?page=1` pins one page (numbered as above) and uses `shrink`.
-- `?alerts=2` and `?backups=2` set the two levels (0, 1 or 2).
+- `?alerts=2` and `?backups=2` add the two pages (`0` takes one away).
 - `?cols=3` sets the grid columns (1 to 8).
 - `?dense=1` or `?dense=0` turns the dense header on or off.
 - `?fit=shrink` or `?fit=scroll` sets the fit. Any of `?alerts=`, `?backups=`, `?rotation=`, `?page=` and `?cols=`

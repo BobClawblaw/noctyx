@@ -447,14 +447,15 @@ function fxGroup(s){const on=NXT.face().style=='phosphor',fx=s.fx||NXT.FXDEF,
   ${row('beam','Beam sweep',oo,'A soft band of light that rolls down the screen every few seconds.')}
   ${row('flicker','Flicker',oo,'A barely-there phosphor flicker. Both moving effects stop when the system asks for reduced motion.')}</div>`}
 function setTheme(id){NXT.save({theme:id});pushAccount();setRender()}
-function setKiosk(k,v){const val=(k=='rotation')?v=='true':(k=='fit'||k=='cols'?v:+v);NXT.save({kiosk:{[k]:val}});pushAccount();setRender();
+function setKiosk(k,v){const val=(k=='rotation'||k=='dense')?v=='true':(k=='fit'?v:+v);NXT.save({kiosk:{[k]:val}});pushAccount();setRender();
  if(VIEW=='kiosk'){kioskPg=0;const p=PANELS.find(x=>x.id=='kiosk');if(p&&p._data!==undefined)repaint('kiosk',p._data)}}
 function kioskGroup(s){const k=s.kiosk||NXT.DEF.kiosk,
- row=(kk,lab,opts,hint)=>`<div class=setrow><label>${lab}</label><div class=seg>${opts.map(([v,l])=>`<button type=button class=\"${String(k[kk])==String(v)?'on':''}\" onclick=\"setKiosk('${kk}','${v}')\">${l}</button>`).join('')}</div><div class=hint>${hint}</div></div>`,
- lv=[['0','Off'],['1','On'],['2','Detail']];
+ row=(kk,lab,opts,hint)=>`<div class=setrow><label>${lab}</label><div class=seg>${opts.map(([v,l])=>`<button type=button class=\"${String(lvl(kk))==String(v)?'on':''}\" onclick=\"setKiosk('${kk}','${v}')\">${l}</button>`).join('')}</div><div class=hint>${hint}</div></div>`,
+ /* alerts and backups: a page of their own, or not. An older saved 1 ("On") never drew anything: it reads as Off */
+ lvl=kk=>(kk=='alerts'||kk=='backups')&&k[kk]==1?0:k[kk],lv=[['0','Off'],['2','Page']];
  return `<div class=setgrp><h3>Kiosk</h3><p class=gnote>How much the wall display (<code>/kiosk</code>) shows. Any browser can also override this with URL flags: <code>?page=1</code>, <code>?alerts=2</code>, <code>?rotation=1</code>, <code>?fit=scroll</code>.</p>
- ${row('alerts','Alerts',lv,'Detail: a full page of alert summaries and triage (?page=1). The nodes page never shows alerts.')}
- ${row('backups','Backups',lv,'Off: the ratio only. On: the count. Detail: a page of per-host last run, next due, window.')}
+ ${row('alerts','Alerts',lv,'Page: a full page of alert summaries and triage. The nodes page never shows alerts.')}
+ ${row('backups','Backups',lv,'Page: a page of per-host last run, next due, window.')}
  ${row('rotation','Rotation',[['false','Off'],['true','On']],'Page through nodes → alerts → backups every 20 seconds. Only takes effect in a browser whose URL asks for it (?rotation=1): the wall never changes views on its own.')}
  ${row('dense','Dense header',[['false','Off'],['true','On']],'Five fleet numbers on the header line (adds LLMs serving); off keeps four with bigger type.')}
  ${row('cols','Grid columns',[['0','Auto'],['2','2'],['3','3'],['4','4'],['5','5']],'Force the node grid to a column count. Auto picks the most columns whose cards still fit the screen. Try 3 for taller cards on a wall with rows to spare.')}

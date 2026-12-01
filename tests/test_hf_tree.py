@@ -246,3 +246,26 @@ def test_a_local_dir_nothing_names_is_asked_again_only_after_a_week(tmp_path, mo
     assert o._hf_local_repo(hub, d, {"neg": dict(memo["neg"])}) is None and calls == []
     later = {k: t - o.HF_LOCAL_RETRY for k, t in memo["neg"].items()}
     assert o._hf_local_repo(hub, d, {"neg": later}) is None and calls
+
+
+def test_a_mac_is_scanned_from_home_unless_roots_are_named(tmp_path, monkeypatch):
+    from noctyx import orchestrator as o
+    sent = []
+    monkeypatch.setattr(o, "_run_on", lambda c, h, cmd, **k: sent.append(cmd) or subprocess.CompletedProcess((), 0, "[]", ""))
+    base = {"server": {"ssh": {"user": "ops", "key": "/k"}, "address": "192.0.2.10"}, "hosts": []}
+    mac, a = {"name": "studio", "address": "192.0.2.30", "os": "macos"}, types.SimpleNamespace(repo=None)
+    o.hf_harvest_host(base, mac, a, tmp_path)                                               # nothing named: ~
+    o.hf_harvest_host({**base, "hf_mirror": {"scan_roots": ["/models"]}}, mac, a, tmp_path)  # the site's
+    o.hf_harvest_host(base, {**mac, "scan_roots": ["/Volumes/x"]}, a, tmp_path)              # the host's own
+    o.hf_harvest_host(base, {"name": "gpu-02", "address": "192.0.2.22"}, a, tmp_path)        # Linux: the default
+    assert [s.split()[-1] for s in sent] == ["~", "/models", "/Volumes/x", "/"]
+
+
+def test_the_kiosk_setting_sends_numbers_and_booleans_the_site_config_accepts():
+    """The drawer once saved the column count as text and the dense switch as NaN; the site refuses both."""
+    from noctyx import orchestrator as o
+    js = (pathlib.Path(o.__file__).parent / "assets" / "console.js").read_text()
+    line = next(l for l in js.splitlines() if l.startswith("function setKiosk("))
+    assert "(k=='rotation'||k=='dense')?v=='true':(k=='fit'?v:+v)" in line
+    assert not o.validate_console({"kiosk": {"cols": 3, "dense": True, "alerts": 2}})[1]
+    assert o.validate_console({"kiosk": {"cols": "3"}})[1]

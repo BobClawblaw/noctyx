@@ -260,7 +260,7 @@ sudo noctyx policy-apply                   # [--host NAME] [--no-scan]
 | `store` | model store (put it on the NAS). The server serves `<store>/hub` | `/srv/noctyx/hf-mirror` |
 | `port` | mirror HTTP port (`HF_ENDPOINT=http://<head>:<port>`) | `20995` |
 | `harvest` | the nightly harvest copies new model files in from the hosts | `true` |
-| `scan_roots` | where to look for HF caches on each host | `["/"]` |
+| `scan_roots` | where to look for HF caches on each host. A Mac is scanned from the ssh user's home unless this is set | `["/"]` |
 | `exclude_hosts` | hosts not harvested | `[]` |
 | `bwlimit_mb` | MB/s per copy, 0 = unlimited (0..10000) | `0` |
 | `skip` | extra paths never scanned (the NAS mount is always skipped) | `[]` |
@@ -458,7 +458,7 @@ These are the display defaults for every browser that has no settings of its own
 | `tunit` | `F` or `C` |
 | `custom` | `#rrggbb` for any of `bg`, `panel`, `text`, `muted`, `accent`, `line`, `ok`, `warn`, `bad` |
 | `fx` | the [Phosphor effects](console.md#display-settings): `glow` (`off`, `soft`, `normal`, `bright`), `scan` (`off`, `kiosk`, `all`), and `vignette`, `grain`, `beam`, `flicker`, `fringe` (`off` or `on`) |
-| `kiosk` | what the [kiosk](console.md#kiosk-kiosk) shows: `alerts` and `backups` (`0`, `1` or `2`), `rotation` and `dense` (`true` or `false`), `fit` (`shrink` or `scroll`), `cols` (`0` for auto, up to `8`) |
+| `kiosk` | what the [kiosk](console.md#kiosk-kiosk) shows: `alerts` and `backups` (`0` off, `2` a page of its own), `rotation` and `dense` (`true` or `false`), `fit` (`shrink` or `scroll`), `cols` (`0` for auto, up to `8`) |
 
 Set them with `sudo noctyx console-set --json '{"theme": "ember", "mode": "system", "tunit": "C"}'` or the
 console's **save as site default** button. Each save replaces the whole `settings` object. See

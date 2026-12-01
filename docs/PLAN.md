@@ -1,6 +1,6 @@
 # Noctyx — product plan
 
-**Status:** release candidate (1.0.0 rc1). This tree is the home of the product; the code was extracted from
+**Status:** release candidate (1.0.0 rc2). This tree is the home of the product; the code was extracted from
 a private, single-site implementation that has run a real GPU cluster in production since 2026-09.
 **Date:** 2026-10-19 (status updated 2026-12-01)
 
@@ -225,7 +225,7 @@ Status of Phase 1:
 - *Protect:* the restore engine's first full drill (an x86_64 UEFI virtual machine, a blank disk, files compared
   with the original's); `/srv` is backed up apart from Noctyx's own storage.
 
-**Added 2026-12-01 (after 1.0.0 rc1):**
+**Added 2026-12-01 (1.0.0 rc2):**
 
 - *Restore:* the engine handles a machine with more than one disk (`--data-disk` rebuilds another disk, `--skip-data`
   restores without it, a disk still present is left alone). Drilled in virtual machines on x86_64 BIOS with two
@@ -236,7 +236,8 @@ Status of Phase 1:
 - *Upgrade:* 0.9.9 to 1.0.0 rc1 from the release wheels, by the upgrade guide, on a fresh machine.
 - *Docs:* every statement the readability pass could not confirm was checked against the code.
 - *Fixes:* the kiosk's backups page without the alerts page; the console's tick interval when `tick_minutes` is
-  rounded; the mirror's status page no longer says `fallback`; the agent's log prefix is `[noctyx-agent]`.
+  rounded; the mirror's status page no longer says `fallback`; the agent's log prefix is `[noctyx-agent]`; the
+  kiosk's Dense header and Grid columns settings save; a Mac's Hugging Face scan starts in the ssh user's home.
 
 Still open: `noctyx migrate`, a slot deployed end-to-end by Noctyx on the reference cluster, and a bare-metal restore drill on real hardware (the drills so far ran in virtual machines).
 

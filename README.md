@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/noctyx-banner.svg" alt="Noctyx — the night-shift operator for your AI cluster" width="100%"></p>
 
 <p align="center">
-  <img alt="version 1.0.0 rc1" src="https://img.shields.io/badge/version-1.0.0%20rc1-38e1ff">
+  <img alt="version 1.0.0 rc2" src="https://img.shields.io/badge/version-1.0.0%20rc2-38e1ff">
   <img alt="license: PolyForm Noncommercial 1.0" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0-e16087">
   <img alt="python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white">
   <img alt="no dependencies" src="https://img.shields.io/badge/dependencies-none%20(stdlib)-2ea043">
@@ -21,7 +21,7 @@ LLM that explains what it sees, and **heals** what breaks. Built for DGX Spark p
 small inference clusters. The head runs on Linux or macOS; the machines it backs up are Linux, and a Mac is
 monitored (Time Machine backs it up).
 
-> **Version 1.0.0 rc1** (a release candidate: the last checks before 1.0.0). Extracted from a single-site implementation that has run a production GPU
+> **Version 1.0.0 rc2** (a release candidate: the last checks before 1.0.0). Extracted from a single-site implementation that has run a production GPU
 > cluster since 2026-09; that cluster now runs on Noctyx. See [docs/PLAN.md](docs/PLAN.md) for what is built,
 > what was added lately and what is still open.
 
@@ -36,6 +36,15 @@ monitored (Time Machine backs it up).
 <p align="center"><img src="docs/screenshots/phosphor-dashboard.png" alt="The Noctyx dashboard in the Phosphor theme: fleet throughput, GPU power, per-node LLM, CPU, memory and network, storage tiers" width="100%"></p>
 
 <p align="center"><img src="docs/assets/noctyx-architecture.svg" alt="Noctyx architecture: head node, GPU slots and managed nodes, 3-2-1 backup targets and external alerting" width="100%"></p>
+
+## New in 1.0.0 rc2
+
+- **The restore engine handles more than one disk.** A machine that also used filesystems on another disk (a data disk, a second swap) is restored with that disk rebuilt (`--data-disk`), left alone when it is still there, or left out (`--skip-data`). Without a decision the engine stops before it writes anything. Drilled in virtual machines on x86_64 BIOS with two disks and on emulated aarch64 UEFI, as well as x86_64 UEFI. Not yet run on a physical machine ([restore guide](docs/guide/restore.md)).
+- **Upgrading from 0.9.9 was tested** on a fresh machine from the release wheels, by the [upgrade guide](docs/guide/upgrade.md), which now covers an install made from a wheel.
+- **The scoped sudo rule no longer blocks backups.** With only the rule of `noctyx sudoers` (or the `.deb` built with `--scoped-sudo-user`) on a node, every backup was refused. The [install guide](docs/guide/install.md) now says what the rule covers and what still needs full sudo.
+- **Adding a node later works by the book:** `install-agent` puts it in the recovery stick's host list, says to run `setup repos` when its repository is missing, and installs restic on a node that never ran `apt-get update`.
+- **Fixes:** the kiosk's backups page without the alerts page; the kiosk's Dense header and Grid columns settings (they were saved in a form the site config refuses); the Alerts and Backups kiosk settings are Off or Page (the middle level never did anything); a Mac's Hugging Face scan starts in the ssh user's home unless roots are named; the console's tick interval when `tick_minutes` is rounded; the agent's log prefix is `[noctyx-agent]`.
+- **Docs:** every statement an earlier pass could not confirm was checked against the code and corrected, completed or cut.
 
 ## New in 1.0.0 rc1
 

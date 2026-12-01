@@ -185,7 +185,9 @@ def _hf_local_repo(hub, d, memo):
 def hf_harvest_host(c, h, a, hub):
     cm = _cm()
     hc = hf_cfg(c)
-    mroots = h.get("scan_roots") or hc.get("scan_roots")
+    # A Mac is scanned from the ssh user's home unless the host or the site names roots: the built-in default
+    # (/) is for Linux, and walking all of / on a Mac as that user is slow and mostly unreadable.
+    mroots = h.get("scan_roots") or (c.get("hf_mirror") or {}).get("scan_roots")
     starts = "~" if (h.get("os") == "macos" and not mroots) else " ".join(shlex.quote(r) for r in (mroots or hc["scan_roots"]))
     lst = (cm.NX_HOME / "cache" / "lister.py").read_text()
     skip = " ".join(shlex.quote(f"--skip={s}") for s in hf_skip(c))
