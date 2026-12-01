@@ -430,7 +430,7 @@ def test_the_gpu_snippet_is_valid_shell_and_reads_the_real_lock_table(tmp_path, 
 
 # ── install-agent ────────────────────────────────────────────────────────────
 def test_install_agent_fails_when_a_hosts_install_fails(cluster, monkeypatch):
-    monkeypatch.setattr(o.subprocess, "run", lambda cmd, **kw: argparse.Namespace(returncode=1 if "gpu-03" in cmd else 0))
+    monkeypatch.setattr(o.subprocess, "run", lambda cmd, **kw: argparse.Namespace(returncode=1 if "gpu-03" in cmd else 0, stderr="sudo: a password is required\n" if "gpu-03" in cmd else ""))
     with pytest.raises(SystemExit) as e:
         o.cmd_install_agent(argparse.Namespace(host=None, profile="system", with_client_timer=False))
     assert "gpu-03" in str(e.value.code)
@@ -464,9 +464,40 @@ def test_the_restore_plan_keeps_each_filesystems_number_uuid_and_label(tmp_path)
         'NAME="vda14" PATH="/dev/vda14" TYPE="part" UUID="" FSTYPE="" MOUNTPOINT=""\n'
         'NAME="vda15" PATH="/dev/vda15" TYPE="part" UUID="0E9D-3FD8" FSTYPE="vfat" MOUNTPOINT="/boot/efi"\n'
         'NAME="vda16" PATH="/dev/vda16" TYPE="part" UUID="bbbb-16" FSTYPE="ext4" MOUNTPOINT="/boot"\n'
-        'NAME="vdb1" PATH="/dev/vdb1" TYPE="part" UUID="cccc" FSTYPE="ext4" MOUNTPOINT="/data"\n')
+        'NAME="vdb1" PATH="/dev/vdb1" TYPE="part" UUID="cccc" FSTYPE="ext4" MOUNTPOINT="/data"\n'
+        'NAME="vdb2" PATH="/dev/vdb2" TYPE="part" UUID="dddd" FSTYPE="swap" MOUNTPOINT="[SWAP]"\n'
+        'NAME="vdc" PATH="/dev/vdc" TYPE="disk" UUID="" FSTYPE="" MOUNTPOINT=""\n'
+        'NAME="vdc1" PATH="/dev/vdc1" TYPE="part" UUID="eeee" FSTYPE="ext4" MOUNTPOINT=""\n')
     (tmp_path / "blkid.txt").write_text('/dev/vda1: LABEL="root fs" UUID="aaaa-1" PARTLABEL="x"\n/dev/vda15: LABEL_FATBOOT="UEFI" LABEL="UEFI"\n')
     r = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(tmp_path / "plan")], capture_output=True, text=True)
     assert r.stdout.strip() == "vda", r.stderr
-    assert (tmp_path / "plan").read_text().splitlines() == [          # / first, then /boot, then /boot/efi; not vdb
-        "1 ext4 aaaa-1 root\\x20fs /", "16 ext4 bbbb-16 - /boot", "15 vfat 0E9D-3FD8 UEFI /boot/efi"]
+    # the disk that held / first (/, then /boot, then /boot/efi), then the other disks' filesystems that were in
+    # use (mounted, or swap); vdc1 was not mounted, so it is nobody's business
+    assert (tmp_path / "plan").read_text().splitlines() == [
+        "vda 1 ext4 aaaa-1 root\\x20fs /", "vda 16 ext4 bbbb-16 - /boot", "vda 15 vfat 0E9D-3FD8 UEFI /boot/efi",
+        "vdb 1 ext4 cccc - /data", "vdb 2 swap dddd - -"]
+
+
+def test_the_restore_engine_passes_a_shell_syntax_check():
+    for f in ("noctyx-restore.sh", "make-restore-usb.sh"):
+        r = subprocess.run(["bash", "-n", str(pathlib.Path(o.__file__).parent / "restore" / f)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+
+def test_install_agent_puts_the_new_node_in_the_directory(cluster, monkeypatch):
+    monkeypatch.setattr(o.subprocess, "run", lambda cmd, **kw: argparse.Namespace(returncode=0, stderr=""))
+    seen = []
+    monkeypatch.setattr(o, "cmd_directory", lambda a: seen.append(1))
+    o.cmd_install_agent(argparse.Namespace(host=None, profile="system", with_client_timer=False))
+    assert seen == [1]
+
+
+def test_the_path_probe_needs_no_sudo_on_the_node(monkeypatch):
+    """A node whose ssh user has only the scoped sudo rule may not run curl through sudo; the probe needs no root."""
+    sent = []
+    monkeypatch.setattr(o, "ssh", lambda c, h, cmd, **kw: sent.append((cmd, kw)) or argparse.Namespace(stdout="0", stderr="", returncode=0))
+    c = {"server": {"address": "192.0.2.10", "hostname": "head", "directory_port": 20999, "ssh": {"user": "ops", "key": "/k"}}}
+    h = {"name": "gpu-01", "address": "192.0.2.21"}
+    o.net_floor(c, h)
+    assert "curl" in sent[0][0] and sent[0][1].get("sudo") is False
+    assert o._ssh_argv(c, h, "curl x", sudo=False)[-1] == "curl x" and o._ssh_argv(c, h, "id")[-1] == "sudo -n id"

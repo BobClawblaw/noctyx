@@ -67,14 +67,14 @@ The mirror answers a `resolve` request in these steps:
    exact bytes.
 4. Otherwise the request passes through.
 
-Every response except `/metrics` carries an `X-CM-Mirror` header:
+Every response except `/metrics` and the status JSON (`/` and `/cm-status`) carries an `X-CM-Mirror` header:
 
 | Value | Meaning |
 |---|---|
 | `hit` | served from the store |
 | `write-through` | not in the store: fetched from upstream, streamed to the client, verified, and atomically committed to the store |
 | `miss` | passed through |
-| `fallback` | answered from the store because upstream failed. The status JSON (`/` and `/cm-status`) carries this value too |
+| `fallback` | answered from the store because upstream failed |
 | `none` | the mirror's own error answer: 404 when a repo is neither reachable upstream nor in the store, 502 when huggingface.co is unreachable |
 
 ### Write-through caching (0.9.6+)

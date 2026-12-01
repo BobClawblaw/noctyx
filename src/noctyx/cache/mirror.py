@@ -483,14 +483,16 @@ class H(BaseHTTPRequestHandler):
             c.close()
             count("miss_bytes", n)
 
-    def json(self, code, obj, commit=None):
+    def json(self, code, obj, commit=None, label=None):
         b = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b)))
         if commit:
             self.send_header("X-Repo-Commit", commit)
-        self.send_header("X-CM-Mirror", "fallback" if code == 200 else "none")
+        # a model answer in JSON comes from the store after upstream failed; the status page is neither
+        if label != "":
+            self.send_header("X-CM-Mirror", label or ("fallback" if code == 200 else "none"))
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(b)
@@ -516,7 +518,7 @@ class H(BaseHTTPRequestHandler):
             st = {}
         with SLOCK:
             s = dict(STATS)
-        self.json(200, {"service": "noctyx hf-mirror", "store": STORE, "stats": s,
+        self.json(200, label="", obj={"service": "noctyx hf-mirror", "store": STORE, "stats": s,
                         "store_totals": st.get("totals"), "last_harvest": st.get("ts")})
 
 

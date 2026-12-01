@@ -922,7 +922,7 @@ def schedule_summary(snaps=None):
     c = CM.cfg()                                   # re-read: edits apply at once
     snaps = snaps or snapshot_summary()
     sch = c.get("schedule") or {}
-    slack = int(sch.get("tick_minutes", 15)) * 60
+    slack = CM.tick_minutes(c) * 60        # as the timer fires (rounded to a divisor of 60), not as written
     retry = CM.parse_duration(sch.get("retry_after", "1h"))
     try:
         state = json.loads(CM.SCHED_STATE.read_text())
@@ -949,7 +949,7 @@ def schedule_summary(snaps=None):
             rows.append(row)
     hot = CM._spindle_of(c, CM.repo_root(c))
     nxt = _systemd_prop(f"{UNIT}-tick.timer", "NextElapseUSecRealtime")
-    return {"ts": now, "rows": rows, "tick_minutes": sch.get("tick_minutes", 15),
+    return {"ts": now, "rows": rows, "tick_minutes": CM.tick_minutes(c),
             "retry_after": sch.get("retry_after", "1h"),
             "defaults": {p: r for p, r in (sch.get("defaults") or {}).items() if not p.startswith("_")},
             "profiles": sorted(c.get("profiles", {})),

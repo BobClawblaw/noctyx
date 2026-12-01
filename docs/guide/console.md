@@ -280,11 +280,11 @@ use `noctyx console-set`.
 
 | Page | Shows | Exists when |
 |---|---|---|
-| `?page=1` | alert summaries with their LLM triage | **Alerts** is *Detail* |
-| `?page=2` | per-host backup last run / next due / window | **Alerts** and **Backups** are both *Detail* |
+| alerts | alert summaries with their LLM triage | **Alerts** is *Detail* |
+| backups | per-host backup last run / next due / window | **Backups** is *Detail* |
 
-With **Backups** at *Detail* and **Alerts** below it, the kiosk counts two pages, and the second one shows the
-nodes again.
+The pages are numbered in that order after the nodes (page 0). With both at *Detail*, alerts is `?page=1` and
+backups is `?page=2`. With only one of them, that one is `?page=1`.
 
 **Fit** chooses the layout:
 
@@ -300,7 +300,7 @@ columns whose tiles still fit the screen.
 
 Any wall browser can choose its view in the URL without touching settings:
 
-- `/kiosk?page=1` pins one page (0 nodes · 1 alerts · 2 backups) and uses `shrink`.
+- `/kiosk?page=1` pins one page (numbered as above) and uses `shrink`.
 - `?alerts=2` and `?backups=2` set the two levels (0, 1 or 2).
 - `?cols=3` sets the grid columns (1 to 8).
 - `?dense=1` or `?dense=0` turns the dense header on or off.

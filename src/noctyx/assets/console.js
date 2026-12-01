@@ -543,7 +543,9 @@ const kioskCfg=()=>{
  else if(has||k.rotation)k.fit='shrink';                     /* extra content must still fit: shrink */
  if(q.get('fit')=='scroll'||q.get('fit')=='shrink')k.fit=q.get('fit');   /* an explicit choice wins */
  return k};
-const kioskPages=()=>{const k=kioskCfg();return 1+(k.alerts>1?1:0)+(k.backups>1?1:0)};
+/* the pages that exist, in order: nodes, then alerts and backups where their setting is Detail */
+const kioskKinds=()=>{const k=kioskCfg();return['nodes'].concat(k.alerts>1?['alerts']:[],k.backups>1?['backups']:[])};
+const kioskPages=()=>kioskKinds().length;
 const kioskPage=()=>{const q=new URLSearchParams(location.search);
  if(q.get('page')!=null)return Math.max(0,Math.min(kioskPages()-1,+q.get('page')||0));
  return kioskPg%kioskPages()};
@@ -693,8 +695,9 @@ function kioskDraw(d,done){
     H[n].llm below, so nothing is lost — it just stops taking a third of the wall. */
  const top=kioskTop(M,H,order,I,d.a||{},k,pg,pages);
  let main='',extra=null;
- if(pg==1&&k.alerts>1)main=kioskAlerts(d.a||{});
- else if(pg==2&&k.backups>1){extra=kioskBackupsCached().then(html=>{const el=document.getElementById('kdetail');if(el)el.innerHTML=html;kioskFit()});
+ const kind=kioskKinds()[pg];
+ if(kind=='alerts')main=kioskAlerts(d.a||{});
+ else if(kind=='backups'){extra=kioskBackupsCached().then(html=>{const el=document.getElementById('kdetail');if(el)el.innerHTML=html;kioskFit()});
   main='<div class=kdetail id=kdetail></div>'}
  else{const nodes=order.map(n=>kioskNode(n,H[n]||{})).join('');
   main=`<div class=knodes>${nodes}</div>`}

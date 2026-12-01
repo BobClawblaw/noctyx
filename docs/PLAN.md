@@ -225,7 +225,20 @@ Status of Phase 1:
 - *Protect:* the restore engine's first full drill (an x86_64 UEFI virtual machine, a blank disk, files compared
   with the original's); `/srv` is backed up apart from Noctyx's own storage.
 
-Still open: `noctyx migrate`, a slot deployed end-to-end by Noctyx on the reference cluster, and a bare-metal restore drill on real hardware (the drill so far ran in a virtual machine).
+**Added 2026-12-01 (after 1.0.0 rc1):**
+
+- *Restore:* the engine handles a machine with more than one disk (`--data-disk` rebuilds another disk, `--skip-data`
+  restores without it, a disk still present is left alone). Drilled in virtual machines on x86_64 BIOS with two
+  disks and on emulated aarch64 UEFI, as well as x86_64 UEFI.
+- *Install:* a node added after the first setup is put in the recovery stick's host list by `install-agent`; a
+  fresh node that never ran `apt-get update` gets restic; the scoped sudo rule no longer blocks backups (the path
+  probe needs no root), and the install guide says what the rule covers.
+- *Upgrade:* 0.9.9 to 1.0.0 rc1 from the release wheels, by the upgrade guide, on a fresh machine.
+- *Docs:* every statement the readability pass could not confirm was checked against the code.
+- *Fixes:* the kiosk's backups page without the alerts page; the console's tick interval when `tick_minutes` is
+  rounded; the mirror's status page no longer says `fallback`; the agent's log prefix is `[noctyx-agent]`.
+
+Still open: `noctyx migrate`, a slot deployed end-to-end by Noctyx on the reference cluster, and a bare-metal restore drill on real hardware (the drills so far ran in virtual machines).
 
 **Phase 2 — Harden (3–4 weeks). Started 2026-10-19:** console accounts, themes and a settings drawer, About,
 Kiosk. The console accounts have:
