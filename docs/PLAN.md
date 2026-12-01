@@ -1,6 +1,6 @@
 # Noctyx — product plan
 
-**Status:** released (0.9.8). This tree is the home of the product; the code was extracted from
+**Status:** released (0.9.9). This tree is the home of the product; the code was extracted from
 a private, single-site implementation that has run a real GPU cluster in production since 2026-09.
 **Date:** 2026-10-19 (status updated 2026-12-01)
 
@@ -217,6 +217,10 @@ Status of Phase 1:
 - *Watch:* GPU memory on the kiosk, the cluster views and the fleet tiles (used / total; on a unified-memory GPU,
   what its processes hold against the machine's memory).
 - *Docs:* a readability pass over every guide and the web site, with commands and defaults checked against the code.
+
+**Added 2026-12-01 (0.9.9):**
+- *Watch:* VRAM as a bar on the kiosk and as used / total on the other views, only for a GPU with its own memory;
+  a unified-memory machine shows none.
 
 Still open: `noctyx migrate`, a slot deployed end-to-end by Noctyx on the reference cluster, and a bare-metal restore drill on real hardware.
 

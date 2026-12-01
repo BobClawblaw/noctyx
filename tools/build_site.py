@@ -683,17 +683,17 @@ def render_landing(version: str) -> str:
       <div class="section-head">
         <div class="section-kicker">This release</div>
         <h2>What's new in Noctyx {html.escape(version)}</h2>
-        <p>GPU memory joins the model on every display, and every guide was rewritten to be read in one pass.</p>
+        <p>A GPU with its own memory shows a VRAM bar on the kiosk, and every guide has been rewritten to be read in one pass.</p>
       </div>
       <div class="bento-grid">
         <div class="card">
           <span class="card-tag">Watch</span>
-          <h3>GPU memory on every display</h3>
-          <p>The kiosk tiles, the cluster views and the fleet tiles show each machine's GPU memory as used / total. A unified-memory GPU, such as a DGX Spark, shows what its GPU processes hold against the machine's memory.</p>
+          <h3>A VRAM bar on the kiosk</h3>
+          <p>A machine whose GPU has its own memory shows a VRAM bar beside its GPU, CPU, memory and temperature bars, and VRAM as used / total on the other views. A unified-memory machine, such as a DGX Spark or a Mac, shows none: its memory bar already covers it.</p>
           <a class="card-link" href="docs/console.html">Console guide →</a>
         </div>
         <div class="card">
-          <span class="card-tag">Docs</span>
+          <span class="card-tag">Docs · 0.9.8</span>
           <h3>Guides in plain language</h3>
           <p>Every guide was edited: shorter sentences, terms explained where they first appear, and procedures as numbered steps. Commands and defaults were checked against the code.</p>
           <a class="card-link" href="docs/index.html">Read the docs →</a>
