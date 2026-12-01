@@ -683,7 +683,7 @@ def render_landing(version: str) -> str:
       <div class="section-head">
         <div class="section-kicker">This release</div>
         <h2>What's new in Noctyx {html.escape(version)}</h2>
-        <p>A release candidate. It was installed on blank machines from the release files, and its restore engine rebuilt a machine from a backup for the first time.</p>
+        <p>A release candidate. It was installed on blank machines from the release files, upgraded from 0.9.9 the same way, and its restore engine rebuilt machines from their backups: UEFI and BIOS, one disk and two, x86_64 and aarch64.</p>
       </div>
       <div class="bento-grid">
         <div class="card">
@@ -695,7 +695,7 @@ def render_landing(version: str) -> str:
         <div class="card">
           <span class="card-tag">Protect</span>
           <h3>The restore engine rebuilds a machine</h3>
-          <p>In its first full drill it restored a UEFI machine onto a blank disk. The machine booted from that disk and its files matched the original's. The drill ran in a virtual machine; real hardware and aarch64 are still to come.</p>
+          <p>In drills it restored machines onto blank disks: x86_64 with UEFI, x86_64 with BIOS and a second disk, and aarch64. Each booted from its own disks with its files matching the original's. A second disk is rebuilt, left alone or left out, as you say. The drills ran in virtual machines; a physical machine is still to come.</p>
           <a class="card-link" href="docs/restore.html">Restore guide →</a>
         </div>
         <div class="card">
