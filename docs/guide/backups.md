@@ -150,7 +150,7 @@ is simply still due on the next tick.
 | `defaults.<profile>` | `every` (a number plus `s` `m` `h` `d` or `w`) and an optional `window` `HH:MM-HH:MM`, which may wrap midnight |
 | `hosts.<host>.<profile>` | merged over the default; `null` disables that profile on that host |
 | `retry_after` | after a failed attempt, wait this long before trying again (default `1h`) |
-| `tick_minutes` | how often the tick timer fires (default 15). A value that does not divide 60 is rounded up to the next one that does. Re-run `install-head --apply` after you change it. It is also the slack, so a backup due a few minutes before the next tick still runs now |
+| `tick_minutes` | how often the tick timer fires (default 15). A value that does not divide 60 is rounded up to the next one that does, and 60 is the most. Re-run `install-head --apply` after you change it. It is also the slack, so a backup due a few minutes before the next tick still runs now |
 
 The rules:
 
@@ -313,7 +313,7 @@ sudo noctyx prune --forget 1a2b3c4d --forget 5e6f7a8b --apply   # these ids inst
   (`REFUSED … check failed before forget`). If the check after fails, the result is reported as `FAIL`
   and audited.
 - If there is nothing to remove, the prune step is skipped.
-- `keep_2nd_last_monthly: true` is reported as **not enforced**, because restic has no equivalent flag.
+- `keep_2nd_last_monthly: true` is reported as **not enforced**, because restic (0.19.1) has no equivalent flag.
 - The `noctyx-retention.timer` runs `prune --apply` on the 1st of each month at 08:00.
 - The console's Prune action is always a dry run. `--apply` is CLI-only.
 

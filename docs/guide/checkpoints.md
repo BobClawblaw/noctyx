@@ -20,7 +20,7 @@ the nightly backups. So everything that reads backups reads checkpoints too: the
 
 If the machine already has a system snapshot younger than `max_age_hours` (6 hours), that snapshot is the
 checkpoint, and it costs nothing. Otherwise the agent takes a new one. The new one is incremental against the
-last one, so it usually takes minutes; on the GB10 nodes here, 2 to 12 minutes. It is tagged `checkpoint` and
+last one, so it usually takes minutes. It is tagged `checkpoint` and
 `before-change`, `before-apt` or `before-manual`.
 
 When a checkpoint cannot be made, the change still runs and its record says why. The reasons are:

@@ -83,7 +83,8 @@ tier.
 | `root-space` | warning | report | `/` is 85 % full or more | none |
 | `needrestart` | info | report | `needrestart` lists services on outdated binaries. Noctyx's own units, vllm, docker, containerd and ssh are left out of the list | none |
 
-Severity is `info` or `warning`. A `report` item has no fix tier: no command fixes it.
+Severity is `info` or `warning`. A `report` item is stored with no tier at all (`"tier": null` in the report), so
+the run's output shows no `(tier)` after it, and no command fixes it.
 
 ### How the freed bytes are worked out
 

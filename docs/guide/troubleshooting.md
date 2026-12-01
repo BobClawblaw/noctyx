@@ -110,7 +110,7 @@ newest `system` snapshot and compares them with the live files.
 | `✗ <host> differs from the live file: <files>` (`rehearse`, alert `RestoreRehearsalFailed`) | a file restored from the newest snapshot is not the live file, and the live file is older than the snapshot | restore it by hand and compare (`noctyx restore --host <host> --path <file>`). Then run `noctyx verify --host <host>` |
 | `✗ <host> no system snapshot to restore from` | the host has no `system` snapshot | back it up first |
 | `✗ <host> nothing restored (missing: …)` | none of the four files is in the snapshot: `/etc` is excluded from the `system` profile | check the backup policy's exclusions |
-| alert `RestoreRehearsalOverdue` | no rehearsal within the interval plus three days: the nightly run is not reaching that host | run `sudo noctyx rehearse --host <host>`. An agent without `rehearse` needs `noctyx install-agent --host <host>` |
+| alert `RestoreRehearsalOverdue` | no rehearsal within the interval plus three days, and that for another 36 hours: the nightly run is not reaching that host | run `sudo noctyx rehearse --host <host>`. An agent without `rehearse` needs `noctyx install-agent --host <host>` |
 
 ## Retention
 

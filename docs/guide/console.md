@@ -253,9 +253,10 @@ role in accounts mode.
 
 ![Kiosk](../screenshots/kiosk.png)
 
-A wall display with no menus and large type: GPU slots, a tile per node, fleet totals and alerts.
+A wall display with no menus and large type: fleet totals in the header and a tile per node.
 
-- It shows one display and stays on it. A site setting can never make it alternate views.
+- It shows one display and stays on it. A site setting can never make it alternate views: the **Rotation**
+  setting (`kiosk.rotation`) does not start the alternation, only `?rotation=1` in a browser's URL does (below).
 - Every source refreshes together every 10 seconds.
 - The wall never dims, flashes or reflows for a slow or failed fetch. It holds its last good frame.
 
@@ -274,24 +275,41 @@ use `noctyx console-set`.
 - the space left on each of its own disks, one row per device, `/` first. On a Mac `/` is the data volume. Network
   shares, boot and system volumes, Time Machine snapshots and anything under 5 GB are left out.
 
-**The alerts and backups pages.** Setting **Alerts** or **Backups** to *Detail* makes these pages worth visiting:
+**The alerts and backups pages.** **Alerts** and **Backups** each have three levels: *Off* (0), *On* (1) and
+*Detail* (2). Only *Detail* changes the kiosk today: it adds a page.
 
-| Page | Shows |
-|---|---|
-| `?page=1` | alert summaries with their LLM triage |
-| `?page=2` | per-host backup last run / next due / window |
+| Page | Shows | Exists when |
+|---|---|---|
+| `?page=1` | alert summaries with their LLM triage | **Alerts** is *Detail* |
+| `?page=2` | per-host backup last run / next due / window | **Alerts** and **Backups** are both *Detail* |
+
+With **Backups** at *Detail* and **Alerts** below it, the kiosk counts two pages, and the second one shows the
+nodes again.
 
 **Fit** chooses the layout:
 
-- `scroll` (the default) keeps the type full-size, and the node grid scrolls inside its own area.
-- `shrink` sizes everything to exactly one screen, down to scaling the whole view on very small displays.
+- `shrink` (the default) sizes everything to exactly one screen, down to scaling the whole view on very small
+  displays.
+- `scroll` keeps the type full-size, and the node grid scrolls inside its own area.
+
+**Dense header** (`dense`, off by default) adds a fifth number to the header line, the LLM servers that answer
+out of those known. Off keeps four numbers in bigger type.
+
+**Grid columns** (`cols`) forces the node grid to that many columns. *Auto* (0, the default) picks the most
+columns whose tiles still fit the screen.
 
 Any wall browser can choose its view in the URL without touching settings:
 
-- `/kiosk?page=1` pins one page (0 nodes · 1 alerts · 2 backups).
-- `?fit=shrink` sets the fit.
-- `?rotation=1` is the one way to get an alternating wall. It pages through nodes → alerts → backups every 20
-  seconds and always uses `shrink`, so that each page is one screen.
+- `/kiosk?page=1` pins one page (0 nodes · 1 alerts · 2 backups) and uses `shrink`.
+- `?alerts=2` and `?backups=2` set the two levels (0, 1 or 2).
+- `?cols=3` sets the grid columns (1 to 8).
+- `?dense=1` or `?dense=0` turns the dense header on or off.
+- `?fit=shrink` or `?fit=scroll` sets the fit. Any of `?alerts=`, `?backups=`, `?rotation=`, `?page=` and `?cols=`
+  switches the fit to `shrink`, so that what it adds stays on one screen, unless the URL also says `?fit=scroll`.
+- `?rotation=1` is the one way to get an alternating wall. It moves to the next page every 20 seconds, through
+  the pages that exist (nodes, then alerts, then backups). It does nothing together with `?page=` or
+  `?fit=scroll`. The URL decides alone: `?rotation=1` alternates whatever the **Rotation** setting says, and the
+  setting without it never does. With the setting on, the kiosk uses `shrink` unless the URL says `?fit=scroll`.
 
 ## About (`/about`)
 
@@ -376,7 +394,7 @@ none. The two moving effects stop when the system asks for reduced motion.
 
 ![Phosphor, the kiosk](../screenshots/phosphor-kiosk.png)
 
-![The Phosphor family: Phosphor, P1 Green, P3 Amber, Nixie, Synthwave, Arctic, Red Ops](../screenshots/phosphor-family.jpg)
+![The Phosphor family: Phosphor, Aurora, Outrun, LCD, P1 Green, P3 Amber, Nixie, Synthwave, Arctic, Red Ops](../screenshots/phosphor-family.jpg)
 
 ![Ember, light mode](../screenshots/theme-ember-light.png)
 

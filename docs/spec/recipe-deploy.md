@@ -41,6 +41,9 @@ description = "RDMA device(s) for NCCL"
 example = "rocep1s0f1"
 ```
 
+Noctyx also reads these `hardware` values: `rtx-pro-6000`, `rtx5090`, `rtx5080`, `rtx4090`, `rtx3090`, `h200`,
+`h100`, `b200`, `a100`, `l40s` and `mac`. It keeps any other value as written.
+
 Noctyx deploys a recipe with this section as its `spec` kind. See
 [Recipe kinds](../guide/recipes.md#recipe-kinds) in the recipes guide.
 

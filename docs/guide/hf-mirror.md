@@ -21,8 +21,7 @@ On a macOS head, the store may be on a NAS share or an external disk. macOS then
 volume until Noctyx's Python has Full Disk Access. `sudo noctyx setup privacy` names the binary and checks
 the grant.
 
-The harvest (below) has so far been run from Linux heads only: it uses `ssh` and `rsync` from the head to
-each host.
+The harvest (below) uses `ssh` and `rsync` from the head to each host.
 
 | Setting | Source | Default |
 |---|---|---|
@@ -68,15 +67,15 @@ The mirror answers a `resolve` request in these steps:
    exact bytes.
 4. Otherwise the request passes through.
 
-Every response carries an `X-CM-Mirror` header:
+Every response except `/metrics` carries an `X-CM-Mirror` header:
 
 | Value | Meaning |
 |---|---|
 | `hit` | served from the store |
 | `write-through` | not in the store: fetched from upstream, streamed to the client, verified, and atomically committed to the store |
 | `miss` | passed through |
-| `fallback` | answered from the store because upstream failed |
-| `none` | none of the above |
+| `fallback` | answered from the store because upstream failed. The status JSON (`/` and `/cm-status`) carries this value too |
+| `none` | the mirror's own error answer: 404 when a repo is neither reachable upstream nor in the store, 502 when huggingface.co is unreachable |
 
 ### Write-through caching (0.9.6+)
 
@@ -165,8 +164,8 @@ Harvest reads from every host in `hosts` that:
 
 | Host OS | Where it looks |
 |---|---|
-| Linux | Every path in `hf_mirror.scan_roots` (default `/`) |
-| macOS | The ssh user's home directory (`~`) |
+| Linux | Every path in the host's own `scan_roots`, or else in `hf_mirror.scan_roots` (default `/`) |
+| macOS | The same. Only when both are empty (`"scan_roots": []`) is the ssh user's home directory (`~`) scanned |
 
 The scan stays on the filesystem of each root and goes at most 7 levels deep. It skips:
 
@@ -198,7 +197,7 @@ The `hf_mirror` block of the site config:
 | `store` | Store directory. The hub cache is `<store>/hub`. | `/srv/noctyx/hf-mirror` |
 | `port` | The mirror's port. Also the port in the `HF_ENDPOINT` that recipe deploys get. | `20995` |
 | `harvest` | Run harvest from `nightly` and from a plain `hf-harvest` | `true` |
-| `scan_roots` | Where to look on Linux hosts | `["/"]` |
+| `scan_roots` | Where to look on each host | `["/"]` |
 | `exclude_hosts` | Host names to leave out | `[]` |
 | `bwlimit_mb` | Copy bandwidth limit in MB/s, 0..10000 (0 = none) | `0` |
 | `skip` | Extra paths the scan never enters | none |

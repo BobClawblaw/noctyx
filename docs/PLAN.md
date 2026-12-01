@@ -177,11 +177,8 @@ Status of Phase 1:
 - **Module split started** (2026-11-14): the console's page is a file (`assets/console.html`), no longer a
   string in `console.py`. Recipe discovery (`discover.py`) and the schedule's rules (`schedule.py`) are out of
   the orchestrator. Left:
-  - the rest of the orchestrator split (recipe deployment, the HF harvest, reboot);
-  - the page's CSS and JS as files of their own;
   - `noctyx migrate` (move nodes to Noctyx's own layout);
-  - a restore on real hardware;
-  - Alertmanager on a macOS head.
+  - a restore on real hardware.
 
 **Added 2026-11-14 and 15, on the reference cluster first:**
 - *Deploy:* a model swapped by hand is recorded (`recipe-adopt`) and a later swap alerts; watch-only slots; an

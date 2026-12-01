@@ -145,7 +145,8 @@ How requests are made:
     Ask;
   - `AssistantOnFallback`: the assistant's own endpoint has not answered for 6 hours and another does.
 - **Request settings.** Requests use temperature 0.2 and ask the server to turn thinking off
-  (`chat_template_kwargs.enable_thinking: false`). They are capped at 220 to 420 tokens.
+  (`chat_template_kwargs.enable_thinking: false`). Each feature in the table above caps its answer at 220 to 420
+  tokens (triage 220, the brief 420). An Ask reply may use up to 1200 tokens per round.
 - **System prompt.** It tells the model to use only the data given, to say "not in the data" instead of guessing,
   and never to recommend rebooting a node that serves a model unless the data requires it.
 

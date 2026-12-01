@@ -245,7 +245,7 @@ Names in angle brackets, such as `<etc>` and `<repo_keys>`, are the site's paths
 | `repos` | Per repository: its key, its endpoint login, a bcrypt `htpasswd` line, and `restic init` as `repo_owner`. | the same |
 | `endpoint` | Runs rest-server on the head as `repo_owner` (`<unit_prefix>-rest-server.service`), `--private-repos --append-only`. With the endpoint on the NAS, `noctyx nas-rest deploy` instead. | the same, as a launchd daemon |
 | `units` | Installs the head's services and timers ([below](#the-heads-services)). | the same, as launchd daemons |
-| `metrics` | Installs Prometheus and the head's own exporter ([below](#metrics-noctyx-setup-metrics)). | the same |
+| `metrics` | Installs Prometheus, Alertmanager and the head's own exporter ([below](#metrics-noctyx-setup-metrics)). | the same |
 | `privacy` | (nothing to do) | Full Disk Access for the daemons that read the repositories ([below](#full-disk-access-noctyx-setup-privacy)) |
 | `escrow` | Writes an encrypted bundle of the keys to `<etc>/escrow/`. Details below. | the same |
 
@@ -331,6 +331,7 @@ write: systemd units on Linux, the launchd property lists made from the same uni
 | `nightly` | 07:30 daily: HF harvest, recipe discovery, `noctyx versions`, a restore rehearsal on the hosts that are due one, what is new in the logs. On Sundays also a prune dry run and a verify. |
 | `hygiene` | 06:45 daily: `hygiene --fix auto` (the auto tier, and the site's [`hygiene.auto`](hygiene.md#what-the-daily-run-fixes) items) |
 | `retention` | 08:00 on the 1st of each month: `prune --apply`, gated by `restic check` |
+| `heal` | `noctyx heal` every 5 minutes, first 5 minutes after boot: repairs what Noctyx manages ([self-repair](self-repair.md)) |
 
 Where they are installed:
 
@@ -351,6 +352,7 @@ The console's live numbers (temperatures, power, tokens/s, sparklines) come from
 | Piece | Where |
 |---|---|
 | Prometheus (pinned, checked) | `/usr/local/bin/prometheus`, config `/etc/prometheus/prometheus.yml` (`paths.prom_config`), data `paths.prom_data` (30 days), as `repo_owner` |
+| Alertmanager (pinned, checked) | `/usr/local/bin/alertmanager` on `127.0.0.1:9093`, loopback only, config `paths.am_config`, data `paths.am_data`, as `repo_owner` |
 | the head's own node_exporter | `127.0.0.1:20994`, loopback only, as `repo_owner` |
 | the textfile collector, every 15 s, as root | GPU, power and LLM-server numbers: `node-textfile.sh` (NVIDIA, Docker) on Linux, `mac-textfile.sh` (powermetrics) on macOS |
 | LLM discovery, every 5 min | finds LLM servers and keeps the node-exporter targets file current |
@@ -571,7 +573,8 @@ curl --cacert /etc/noctyx/tls/ca.crt https://192.0.2.10:20999/health
 | 20995 TCP | the HF mirror (`hf_mirror.port`) |
 | 20994 TCP, loopback | the head's own node_exporter (`setup metrics`) |
 | 9090 TCP, loopback | Prometheus (`setup metrics`; `NOCTYX_PROM` points the console elsewhere) |
-| 9093 TCP, loopback | Alertmanager (`setup metrics` / `setup alerting` on Linux and macOS) |
+| 9093 TCP, loopback | Alertmanager (`setup metrics`, or `setup alerting` for Alertmanager alone; Linux and macOS) |
+| 20991 TCP, loopback | the trial Prometheus, only while an [upgrade trial](upgrade.md) runs |
 | 20993 TCP, loopback | the demo |
 | 20992 TCP | the setup page, only while `noctyx init --web` runs |
 
@@ -583,7 +586,7 @@ Each of these is a script rendered for your site and run as root with `noctyx to
 |---|---|---|
 | `install-node-metrics [--host NAME]` | node_exporter with TLS and basic auth on each Linux node, a GPU/Docker textfile collector, and Prometheus file_sd targets; with the Prometheus of `setup metrics` it only reloads it (the job is already there) | Linux nodes, from a Linux or macOS head |
 | `install-mac-metrics NAME` | a Mac (host with `os: macos`) on the dashboard: node_exporter and the powermetrics collector | a Mac monitored from another head (a Mac head's own numbers come from `setup metrics`) |
-| `install-alerting` | Legacy Alertmanager setup script (prefer `noctyx setup alerting` + `noctyx alerting-set`, which works on both Linux and macOS) | Linux head |
+| `install-alerting` | for a head that keeps its own Prometheus from the distribution's packages: installs the `prometheus-alertmanager` package, adds Noctyx's alert rules and the console scrape job to `/etc/prometheus/prometheus.yml`, and writes `/etc/prometheus/alertmanager.yml`. A head set up with `setup metrics` does not need it: use `noctyx setup alerting` and `noctyx alerting-set` there | Linux head (apt) |
 | `install-llm-monitoring` | the `llm-discover` timer and a Prometheus `llm` job | Linux head (`setup metrics` does both, on either platform) |
 | `build-stick`, `build-stick-single`, `make-restore-usb`, `vm-boot-test`, `rehearse-head` | recovery media and rehearsals | Linux |
 

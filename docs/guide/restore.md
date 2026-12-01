@@ -80,7 +80,7 @@ sudo noctyx rehearse --due            # only the hosts whose last rehearsal is o
 - Each result is audited (`event: rehearsal`) and kept in `<state>/rehearsal.json`. The exit code is 1 when a
   host fails.
 - There are two alerts: `RestoreRehearsalFailed` (the last rehearsal failed) and `RestoreRehearsalOverdue`
-  (none within the interval plus three days).
+  (none within the interval plus three days; the alert fires once that has lasted 36 hours).
 - A rehearsal proves that files come back out of the newest snapshot intact. It does not prove that a whole
   machine rebuilds: the recovery stick below does that.
 - Nodes need the agent that has `rehearse` (`noctyx install-agent`).

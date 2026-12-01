@@ -21,8 +21,8 @@ its default; see [Thresholds](#thresholds).
 | `NfsSlow` | the probe's write or read falls below `nfs_slow_ratio` (25 %) of its 7-day median, or a small-file round trip takes over `nfs_op_seconds` (0.5 s), for 30 min, while no backup holds the NAS | warning |
 | `NfsRetransmitting` | over 1 % of a machine's NFS calls are retransmitted, for 15 min | warning |
 | `RestEndpointSlow` | the NAS backup endpoint takes over `endpoint_seconds` (2 s) to answer, for 15 min | warning |
-| `FabricLinkDown` | a RoCE port that was up over half of the last week is down | critical |
-| `FabricLinkSlow` | an active RoCE port runs below the rate it had this week (it renegotiated: cable or port) | warning |
+| `FabricLinkDown` | a RoCE port that was up over half of the last week is down, for 2 min | critical |
+| `FabricLinkSlow` | an active RoCE port runs below the rate it had this week (it renegotiated: cable or port), for 5 min | warning |
 | `FabricLinkErrors` | a RoCE port logged link drops, link recoveries, symbol errors or receive errors in the last hour | warning |
 | `FabricRetransmits` | a RoCE port retransmits, times out or reorders more than `fabric_retransmits_per_second` (1/s), for 10 min | warning |
 | `SshFailedLoginsBurst` | more than `ssh_failed_per_15m` (20) failed or unknown-user ssh logins on a machine in 15 min | warning |
@@ -61,8 +61,8 @@ Each is labelled with the mount and its source. node_exporter's `node_nfs_rpc_re
 **The NAS endpoint.** The console times its check of the backup endpoint (`noctyx_rest_endpoint_seconds`).
 
 **The RoCE fabric.** node_exporter's InfiniBand collector reads each ConnectX port: its state, rate, error counters,
-and RoCE retransmit, timeout and sequence counters (`node_infiniband_*`). A GB10 pair talks over this link. The
-Spark's NVLink is inside the chip, so `nvidia-smi nvlink` has nothing to show there.
+and RoCE retransmit, timeout and sequence counters (`node_infiniband_*`). Two GPU nodes that serve one
+model together (a tensor-parallel pair) talk over this link.
 
 **ssh.** The collector reads sshd's journal since the last run (it keeps a cursor), and counts:
 

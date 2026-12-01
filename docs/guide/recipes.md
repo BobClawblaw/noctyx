@@ -146,7 +146,7 @@ What each kind is given:
 - **spark:** a `cluster.toml` written into the checkout from the catalog `overrides`, the slot's `cluster` block and
   `port`. Environment: slot `env`, catalog `env` and `HF_ENDPOINT`.
 - **script:** a `.env` written into the checkout from the slot's `script_env`, the catalog `env`, `PORT` and
-  `HF_ENDPOINT`. The same values go into the unit's environment.
+  `HF_ENDPOINT`. The unit's environment gets the slot `env` and then these same values.
 - **spec:** a `.env` written into the checkout, with the same values in the unit's environment. The values come
   from the slot's `script_env`, the slot `env`, the catalog `env` and `HF_ENDPOINT`, where a later source wins.
   The slot's port goes into the variable that `port_env` names. A setting that still has no value gets its
@@ -287,7 +287,7 @@ sudo noctyx slot-check --slot rtx5090 --accept    # the change was meant: these 
 | `ok` | Every reply is the recorded one. |
 | `recorded` | These are the first replies for this model and deployment (after a deploy, an adopt or `--accept`). They become the baseline, the replies that later ones are compared with. After a deploy it also says how many differ from the previous deployment's. |
 | `changed` | A reply differs from the recorded one twice in a row. A reply that differs once and matches on the second ask is counted, not reported. |
-| `wrong` | A reply misses what any working model says (391, the primes, the sentence, light being scattered). A wrong reply never becomes a baseline. |
+| `wrong` | A reply misses what any working model says (391, the primes, the sentence, and one of the words scatter, wavelength or light in the sky answer). A wrong reply never becomes a baseline. |
 | `down`, `error` | The slot does not answer, or the request failed. The baseline stays. |
 
 The check runs:
@@ -364,8 +364,8 @@ the catalog and deploys nothing. The nightly run (`noctyx nightly`) runs it ever
 
 `/recipes` (key `3`) shows one card per slot:
 
-- The current deployment. Adopted ones show their unit. The card also shows what the port serves live and how many
-  are connected, any drift warning, prepared checkouts, and history.
+- The current deployment. Adopted ones show their unit. The card also shows what the port serves live, the number of open
+  connections when the server's `/health` reports one (`live.connections`), any drift warning, prepared checkouts, and history.
 - **deploy** (with a recipe and an optional ref) and **prepare**.
 - **stop**, **start** and **roll back → previous**.
 
