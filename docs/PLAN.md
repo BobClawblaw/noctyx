@@ -1,6 +1,6 @@
 # Noctyx — product plan
 
-**Status:** pre-alpha. This tree is the clean home of the product; the code is being extracted from
+**Status:** released (0.9.7). This tree is the home of the product; the code was extracted from
 a private, single-site implementation that has run a real GPU cluster in production since 2026-09.
 **Date:** 2026-10-19 (status updated 2026-12-01)
 
