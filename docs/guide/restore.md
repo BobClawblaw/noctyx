@@ -122,11 +122,25 @@ The engine reads the inventory from the head node's directory service, picks the
 the disk from the partition table that the agent captured in that snapshot's fsmeta. The fsmeta is the boot
 and disk metadata that the agent saves with every backup.
 
-> **Status, as stated in `noctyx-restore.sh` itself:** the engine has not yet restored a real machine.
-> The sfdisk replay and the bootloader steps are marked UNVERIFIED. Run it against hardware you can
-> afford to lose before you rely on it. It rebuilds the plain **GPT + ESP + ext4** layout with
-> `boot: uefi-*`, and it **refuses LVM** (`restore_template: gpt-esp-boot-lvm` or `lvm: true`). For an
-> LVM layout, see [Rebuild the head node](#rebuild-the-head-node).
+> **Status:** the engine restored a machine end to end for the first time on 2026-12-01, in a drill: an x86_64
+> UEFI virtual machine with Ubuntu 24.04's stock layout (a separate `/boot`, the ESP as partition 15), rebuilt onto
+> a blank disk. It booted from that disk alone and its files matched the original's. It has **not** yet been run
+> on real hardware, on aarch64, on a BIOS-mode machine, or on a machine with more than one disk, so try it on
+> hardware you can afford to lose first. It **refuses LVM** (`restore_template: gpt-esp-boot-lvm` or `lvm: true`).
+> For an LVM layout, see [Rebuild the head node](#rebuild-the-head-node).
+
+What the engine does to the disk:
+
+1. It replays the partition table of the disk that held `/`, keeping every partition's number.
+2. It makes each filesystem again with the UUID and label it had, so `fstab` and the boot configuration in the
+   snapshot still point at the right devices. It makes ext2/3/4, vfat and swap.
+3. It restores the snapshot, then recreates the directories a backup leaves out (`/proc`, `/sys`, `/dev`, `/run`,
+   `/tmp`, `/var/tmp`, `/mnt`, `/media`, `/srv`).
+4. It reinstalls the bootloader for the way the machine booted the stick (UEFI or BIOS), rebuilds the initramfs and
+   writes a boot entry.
+
+The default exclusion list leaves out `/srv`, so nothing under `/srv` comes back. Check `noctyx policy-show` if you
+keep data there.
 
 ### Before you build: the inventory
 
