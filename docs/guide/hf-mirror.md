@@ -217,7 +217,7 @@ To keep recipe deploys from getting `HF_ENDPOINT`, set `recipes.hf_mirror` to `f
 ## Nightly integration
 
 `noctyx-nightly.timer` runs `noctyx nightly` every day at 07:30, with up to 15 minutes of random delay, after
-the backup window. Its steps are `hf-harvest`, then `recipe-discover`, `versions`, `rehearse --due` and
-`log-digest`, and on Sundays the retention dry-run and a verify. Each step runs as its own process, so one
+the backup window. Its steps are `hf-harvest`, then `recipe-discover`, `recipe-draft --auto`, `recipe-prepare-due`, `versions`,
+`rehearse --due` and `log-digest`, and on Sundays the retention dry-run and a verify. Each step runs as its own process, so one
 failure does not skip the others. With `hf_mirror.harvest` set to `false`, the harvest step prints that it is
 off and does nothing.

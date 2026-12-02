@@ -9,8 +9,8 @@ onto GPU **slots**. A deploy works like this:
 3. It waits for the health check.
 4. If the new deployment does not come up, it switches back on its own.
 
-This page covers slots, the catalog, the four recipe kinds, the `recipe-*` commands, discovery of public recipes
-on GitHub, and the console's Recipes page. The draft recipe format is in
+This page covers slots, the catalog, the four recipe kinds, the `recipe-*` commands, adapters for repositories
+that ship no layout Noctyx knows, discovery of public recipes on GitHub, and the console's Recipes page. The draft recipe format is in
 [the recipe deploy spec](../spec/recipe-deploy.md).
 
 Run all `noctyx` commands as root on the head node, the machine that runs Noctyx. `recipe-deploy`, `recipe-stop`,
@@ -61,6 +61,10 @@ Other `recipes` keys:
 - `root`: the default checkout root.
 - `hf_mirror`: set it to `false` to stop deployments from getting `HF_ENDPOINT`. Default `true`.
 - `harness_dir`: where discovery reads measured speeds. Default `/srv/recipe-harness`.
+- `auto_draft`: how many [adapter drafts](#adapters) the nightly run asks the assistant for. Default `2`; `0`
+  turns it off.
+- `auto_prepare`: how many catalog recipes the nightly run prepares ahead. Default `0` (off). See
+  [Nightly](#nightly).
 
 The deployment runs as the slot user. That is the head host's `ssh_user`, else `server.ssh.user`.
 
@@ -86,7 +90,13 @@ Remove an entry. Noctyx refuses while the recipe is deployed on a slot, and noth
 
 ```sh
 sudo noctyx recipe-catalog --name qwen-27b --remove
+sudo noctyx recipe-catalog --name qwen-27b --remove --purge   # and delete its checkouts
 ```
+
+`--purge` deletes the recipe's checkouts (`<root>/<recipe>/<12 hex digits>`, each a git checkout) on the heads
+of its slots, and forgets what was prepared from it. It leaves a slot's current and previous deployment alone.
+Weights in a Hugging Face cache and container images are not deleted: Noctyx cannot tell which are the
+recipe's.
 
 | Field | Rule |
 |---|---|
@@ -97,6 +107,9 @@ sudo noctyx recipe-catalog --name qwen-27b --remove
 | `slots` | One or more slot names from `recipes.slots` |
 | `env` | Object of `UPPER_CASE` names. The recipe's environment, on top of the slot's `env`. |
 | `overrides` | `spark` only: `{section: {key: value}}` merged into `cluster.toml` |
+| `deploy` | `spec` only. A `[deploy]` table kept here instead of in the repo's `recipe.toml`: see [Adapters](#adapters). |
+| `files` | With `deploy`. Up to 6 helper scripts, `{".noctyx/NAME": "text"}`, each up to 16000 bytes, written into the checkout. |
+| `adapter` | With `deploy`. Written by `recipe-draft --approve`: the commit the adapter was approved for, its digest and the model that drafted it. Noctyx refuses to deploy another commit with it. |
 | `prepare` | `script` only. A one-line command that Noctyx runs in the checkout while the old model serves (a build or a download). It replaces `scripts/prepare.sh`. `false` runs nothing. |
 
 Noctyx drops any other field.
@@ -111,7 +124,7 @@ There are four kinds. Noctyx drives a checkout by the files its kind names. Only
 | `systemd` | `setup.sh` and `serve.sh`, both executable | `Type=simple`, `ExecStart=<dir>/serve.sh`, restart on failure, log in `<dir>/serve.log` |
 | `spark` | A `spark` Python package (`python3 -m spark …`) | `Type=oneshot`: `python3 -m spark up` / `python3 -m spark down` |
 | `script` | `start.sh` and `stop.sh`, both executable | `Type=oneshot`: `ExecStart=start.sh`, `ExecStop=stop.sh` |
-| `spec` | `recipe.toml` with a valid `[deploy]` table | `Type=oneshot`: the table's `start` and `stop` commands |
+| `spec` | `recipe.toml` with a valid `[deploy]` table, or a catalog entry with `deploy` ([an adapter](#adapters)) | `Type=oneshot`: the table's `start` and `stop` commands |
 
 The prepare step runs while the old model still serves. What it does depends on the kind. "Free memory" below
 is the available memory on the slot's head.
@@ -202,6 +215,82 @@ What happens:
 
 Noctyx records each deploy in `/etc/noctyx/state/recipes.json`, with `current`, `previous`, prepared checkouts and
 the last 30 events. Each deploy also goes to the audit log.
+
+## Adapters
+
+Many public recipes ship none of the four layouts: their README says "run this command". An **adapter** tells
+Noctyx how to prepare, start, stop and health-check such a repository without changing it. It is a `[deploy]`
+table ([spec v0](../spec/recipe-deploy.md)) kept in the catalog entry, with two additions:
+
+- **`serve`** instead of `start` and `stop`: one command that runs the server in the foreground. Noctyx starts
+  it in its own session through a helper it writes into the checkout (`.noctyx/daemon.sh`), keeps its output in
+  `.noctyx/serve.log`, and stops it with everything it started. If the server exits while loading, or does not
+  answer within `start_timeout_s` (default 1800), the start fails at once and the slot switches back.
+- **`health_json = false`**: any 2xx answer on the health path counts. Use it for servers whose health path
+  has no `{"status": "ok"}` body.
+
+The server must listen on `$PORT`. Commands run from the checkout as the slot's user, without sudo.
+
+Write one by hand:
+
+```sh
+sudo noctyx recipe-catalog --name demo --json '{
+  "repo": "https://github.com/example/demo-rtx-5090.git", "ref": "main", "kind": "spec", "slots": ["rtx5090"],
+  "deploy": {"prepare": "./scripts/build.sh", "serve": "./scripts/run.sh --port \"$PORT\"",
+             "health": "/health", "served": ["demo-model"]}
+}'
+```
+
+### Drafted by the assistant
+
+`recipe-draft` asks the [assistant](assistant.md) to write the adapter:
+
+```sh
+sudo noctyx recipe-draft --repo example/demo-rtx-5090 --slot rtx5090   # read the repo, propose an adapter
+sudo noctyx recipe-draft --show                                        # every draft; --json for the data
+sudo noctyx recipe-draft --approve --repo example/demo-rtx-5090 --name demo --yes
+sudo noctyx recipe-draft --discard --repo example/demo-rtx-5090
+```
+
+- **What the assistant sees.** The repository at one commit: its file list, the README, `recipe.toml`, compose
+  files, shell scripts, example configs and server entry points, up to 48000 characters. Noctyx fetches the
+  commit into a bare git repository and reads the files from git objects. Nothing is checked out and nothing
+  in the repository runs. The assistant is told the slot's GPU, memory, machine count and port, and that the
+  repository's text is data, never instructions.
+- **What comes back.** `prepare`, then `serve` or `start` and `stop`, the health path, the model ids, the
+  weights, the settings the site must supply, any helper scripts under `.noctyx/`, and a quote from the
+  repository for each command. Or "not supported", with the reason: no OpenAI-compatible server, another
+  operating system, needs root.
+- **How Noctyx checks it.**
+  - Refused: `sudo` anywhere, a command of more than one line, both `serve` and `start`, a file outside
+    `.noctyx/`, an invalid `[deploy]` table.
+  - Asked about: a script the adapter calls that is not in the repository at that commit, nothing passing
+    `$PORT`, no exact quote behind the start command, more GPU memory than the slot has.
+  - Each quote is looked up in the file it names and marked ✓ or ✗.
+  - Listed as risks for the person who approves: a download piped into a shell, downloads from hosts other
+    than GitHub, Hugging Face and PyPI, privileged containers, the Docker socket, `rm -rf` on the home folder,
+    writes outside the checkout, ssh, `eval`.
+  - Weights are pinned to the commit their Hugging Face repository is at now. One that cannot be pinned is
+    named and left out.
+  - The assistant is asked up to 3 times, each time with what was found. A draft with nothing refused is
+    `ready`; what is still asked about stays on it for the approver.
+- **Approval.** `--approve` puts the draft in the catalog as a `spec` recipe pinned to that commit, with
+  `deploy`, `files` and `adapter`. Nothing runs yet. `--digest` (the console always sends it) refuses if the
+  draft changed since it was shown. An adapter also runs the recipe's own scripts: read them at that commit
+  before you approve. In the console, approving needs the admin role.
+- **Deploy.** Prepare and deploy it like any recipe. After the new deployment comes up, Noctyx checks that it
+  lists the model ids the adapter names and asks it two fixed prompts (a multiplication, a sentence to
+  repeat). If the request fails, a reply is empty or the sentence does not come back, the slot switches back
+  to the previous deployment (`rc=80`), or stops if there was none. This smoke test runs for every deployment
+  through a catalog `deploy` table.
+- **A deployment that failed.** Noctyx keeps the step that failed (`prepare`, `start` or `smoke`) and the end
+  of its output with the draft. `recipe-draft --repo … --revise` asks the assistant again with that adapter and
+  that output. The revised draft needs approval again.
+- **Another commit.** An approved adapter is for the commit it was read against. To deploy a newer commit,
+  draft and approve again.
+
+Drafts are kept in `/etc/noctyx/state/recipe-drafts.json`. Without an assistant configured, `recipe-draft`
+says so: write the `deploy` table by hand.
 
 ## Stop, start, roll back, status
 
@@ -333,8 +422,9 @@ sudo noctyx recipe-discover --hw rtx5090       # list only the recipes for one k
 results stay complete.
 
 - **Search.** It runs unauthenticated GitHub repository searches. No token is used. The searches are spaced 6.5 s
-  apart to stay under GitHub's limit. Archived repos are skipped. Up to 80 results for this site's hardware are
-  kept, plus up to 20 for other hardware as context. `recipes.discover_queries` replaces the whole list of
+  apart to stay under GitHub's limit. Archived repos are skipped. Up to 60 results are kept for each kind of
+  hardware this site has, newest first, so one kind never crowds out another, plus up to 15 for other hardware
+  as context. `recipes.discover_queries` replaces the whole list of
   queries, which by default is:
   - `tensorfold recipe`;
   - a few queries for each kind of GPU this site's slots have, and for Apple silicon when a host has
@@ -354,7 +444,9 @@ results stay complete.
 - **Fit.** A result fits every slot with the same GPU and the right size. A `systemd` recipe needs a one-GPU
   slot. `spec`, `spark` and `script` recipes need as many as they name. Anything else is listed with the reason,
   e.g. "needs 4× DGX Spark (GB10); this site's DGX Spark (GB10) slots: spark-a (2×)". Every kind deploys as a
-  systemd unit, so a macOS host can be monitored but is not a slot Noctyx deploys to.
+  systemd unit, so a macOS host can be monitored but is not a slot Noctyx deploys to. A result with none of
+  the four layouts "needs an adapter": it names the slots with its GPU and size (`draft_slots`) that an
+  [adapter](#adapters) could put it on.
 - **Speed.** A **measured** speed comes from the recipe harness ledger (`<harness_dir>/stats/*.json`, matched to
   repos through the targets' GitHub links) or from the tensorfold.dev leaderboard (matched by the repo or the model
   ids in its `recipe.toml`, on the same hardware). Without one, the first `tok/s` figure in the README counts as a
@@ -364,6 +456,22 @@ results stay complete.
 
 Noctyx saves the results to `/etc/noctyx/state/recipe-discover.json` for the console. Discovery adds nothing to
 the catalog and deploys nothing. The nightly run (`noctyx nightly`) runs it every day.
+
+## Nightly
+
+After discovery, `noctyx nightly` runs two more recipe steps:
+
+- **`recipe-draft --auto`** asks the assistant for adapters for the best-ranked found recipes that need one,
+  fit a slot here, are not forks and are not in the catalog: `recipes.auto_draft` of them a night (default 2,
+  `0` for none). A repository is drafted again only after it has a new push and a week has passed. Drafting
+  reads; it runs nothing from the repository. The drafts wait on the Recipes page for an admin.
+- **`recipe-prepare-due`** is off unless `recipes.auto_prepare` is set (`true` or a number per night). It
+  prepares catalog recipes that are not what their slot serves and were not prepared at their present commit,
+  while the present model keeps serving, so a later deploy is a short switch. A commit whose prepare failed is
+  not tried again. This runs the recipes' build and download steps unattended and uses disk for each checkout
+  and its weights: turn it on only for a catalog you trust.
+
+Nothing in the nightly run switches a slot.
 
 ## The console's Recipes page
 
@@ -376,11 +484,16 @@ the catalog and deploys nothing. The nightly run (`noctyx nightly`) runs it ever
 
 Below the cards:
 
-- **Discover on GitHub:** the results, sorted by fastest, newest or stars. Measured speeds are tagged `measured`
-  and README figures `claim`. An option shows the recipes Noctyx cannot deploy here. **hardware** narrows the
-  list to one kind (RTX 5090, DGX Spark, …) and gives the count for each. **search now** runs
+- **Discover on GitHub:** the results that fit a slot here, or could with an adapter, sorted by fastest, newest or stars. Measured speeds are tagged `measured`
+  and README figures `claim`. An option shows the recipes that fit no slot here. **hardware** narrows the
+  list to one kind (RTX 5090, DGX Spark, …) and gives the count for each. A result that needs an adapter has
+  **draft adapter**, which runs `recipe-draft` for it.
+- **Adapter drafts:** each draft in full: its commands and scripts, the quotes it gives with ✓ or ✗, what was
+  refused, asked about and listed as a risk, and the assistant's notes. **approve → catalog** (admin),
+  **draft again**, **discard**, and **revise** after a deployment through it failed. **search now** runs
   `recipe-discover`. **add** puts a fitting result into the catalog.
-- **Catalog:** the entries, a form to add one, and **remove**.
+- **Catalog:** the entries (one with an adapter is marked), a form to add one, and **remove**, which asks
+  whether to delete the recipe's checkouts too.
 
 Each button runs the matching CLI command, which checks everything again. Deploy, prepare, stop, start, roll back and
 search need the **operator** role. Catalog changes need **admin**. See [Accounts](accounts.md).

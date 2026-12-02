@@ -203,7 +203,9 @@ Each card also shows:
 
 Below the cards, **Discover on GitHub** searches for public recipes that fit this cluster's hardware. Sort them by
 `fastest`, `newest` or `stars`, narrow them to one kind of **hardware** (RTX 5090, DGX Spark, …), and **add** one
-to the **Catalog**.
+to the **Catalog**. For a recipe that ships no layout Noctyx knows, **draft adapter** asks the assistant how to
+build, start and stop it; the draft appears under **Adapter drafts**, where an admin approves it into the
+catalog. See [Adapters](recipes.md#adapters).
 
 The CLI equivalents are `recipe-deploy`, `recipe-stop`, `recipe-start`, `recipe-rollback`, `recipe-status`,
 `recipe-catalog` and `recipe-discover`.

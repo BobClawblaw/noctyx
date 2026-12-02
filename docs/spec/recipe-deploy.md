@@ -44,6 +44,10 @@ example = "rocep1s0f1"
 Noctyx also reads these `hardware` values: `rtx-pro-6000`, `rtx5090`, `rtx5080`, `rtx4090`, `rtx3090`, `h200`,
 `h100`, `b200`, `a100`, `l40s` and `mac`. It keeps any other value as written.
 
+Noctyx also reads `health_json = false`: any 2xx answer on `health` counts, for a server whose health path has
+no `{"status": "ok"}` body. A site can keep this table in its own catalog entry for a repository that has none
+(an adapter); there it may give `serve`, one foreground command, in place of `start` and `stop`.
+
 Noctyx deploys a recipe with this section as its `spec` kind. See
 [Recipe kinds](../guide/recipes.md#recipe-kinds) in the recipes guide.
 

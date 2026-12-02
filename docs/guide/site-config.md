@@ -370,6 +370,8 @@ sudo noctyx signals-set --json '{"growth_gb_per_hour": 500}'
 | `hf_mirror` | give deployments `HF_ENDPOINT` pointing at the mirror | `true` |
 | `answer_check_every` | how often the repair loop asks each slot's model the fixed prompts ([recipes](recipes.md#does-it-still-answer-the-same)): a duration, or `"off"` | `"1h"` |
 | `harness_dir` | a recipe-harness checkout whose `stats/` rank discovered recipes by measured speed | `/srv/recipe-harness` |
+| `auto_draft` | adapter drafts the nightly run asks the assistant for ([recipes](recipes.md#nightly)); `0`: none | `2` |
+| `auto_prepare` | catalog recipes the nightly run prepares ahead (`true` = 1); runs their build steps unattended | `0` |
 | `slots` | `{slot: {...}}`, below | `{}` |
 | `catalog` | `{name: {...}}`, below | `{}` |
 

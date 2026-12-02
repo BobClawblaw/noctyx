@@ -2260,12 +2260,13 @@ function rRecipes(d){
   ${hist?`<details><summary>history</summary><table>${hist}</table></details>`:''}
  </div>`}).join('');
  const C=d.catalog||{};
- const crow=Object.entries(C).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(v.kind)}</td><td>${esc(v.ref||'main')}</td><td>${esc((v.slots||[]).join(', '))}</td><td class=mut>${esc(v.repo)}</td><td><button class=lnk onclick="rcCatRemove('${esc(k)}')">remove</button></td></tr>`).join('');
+ const crow=Object.entries(C).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${esc(v.kind)}${v.deploy?` <span class=mut title="started and stopped by the deploy table in this catalog entry${v.adapter?', approved for commit '+esc((v.adapter.sha||'').slice(0,12)):''}">· adapter</span>`:''}</td><td>${esc(v.ref||'main')}</td><td>${esc((v.slots||[]).join(', '))}</td><td class=mut>${esc(v.repo)}</td><td><button class=lnk onclick="rcCatRemove('${esc(k)}')">remove</button></td></tr>`).join('');
  const slotBoxes=Object.keys(d.slots||{}).map(n=>`<label><input type=checkbox name=rcs value="${esc(n)}"> ${esc(n)}</label>`).join(' ');
  return `<div class=cfg>
  <div class=rslots>${cards}</div>
  <pre id=rc-out class="cfgpre${RCJOB?'':' hide'}${RCJOB&&RCJOB.done&&RCJOB.rc!==0?' bad':''}">${esc(RCJOB?RCJOB.text:'')}</pre>
  ${rcDiscover(d)}
+ ${rcDrafts(d)}
  <div class="cfgsec rcat"><h4>Catalog <span class=mut>— recipe repos and the slots each may run on (site config › recipes)</span></h4>
   <table>${crow}</table>
   <div class=radd><input name=name id=rca-n placeholder="name" size=18><input name=repo id=rca-r placeholder="https://github.com/…/recipe.git">
@@ -2278,7 +2279,8 @@ function rcDiscover(d){
  const D=d.discover||{},have=new Set(Object.values(d.catalog||{}).map(v=>(v.repo||'').toLowerCase().replace(/(\.git)?\/*$/,'')));
  const rank=x=>{const sp=(x.speed||{}).tps;return RDSORT=='newest'?[0,x.pushed_at||'']:RDSORT=='stars'?[x.stars||0,x.pushed_at||'']:[sp?2:x.claimed_tps?1:0,sp||x.claimed_tps||0,x.pushed_at||'']};
  const cmp=(a,b)=>{const A=rank(a),B=rank(b);for(let i=0;i<A.length;i++){if(A[i]<B[i])return 1;if(A[i]>B[i])return -1}return 0};
- const shown=(D.items||[]).filter(x=>RDALL||(x.slots||[]).length);
+ const shown=(D.items||[]).filter(x=>RDALL||(x.slots||[]).length||(x.draft_slots||[]).length);
+ const dst={ready:'ok',approved:'ok',invalid:'bad',error:'bad',unsupported:'mut'};
  const hwl={gb10:'GB10',rtx5090:'RTX 5090',mac:'Mac'};
  const hwn={};shown.forEach(x=>hwn[x.hw]=(hwn[x.hw]||0)+1);
  if(RDHW&&!hwn[RDHW])RDHW='';
@@ -2287,18 +2289,63 @@ function rcDiscover(d){
  const rows=items.map(x=>{const sp=x.speed,inCat=x.in_catalog||have.has(('https://github.com/'+x.repo).toLowerCase());
   const speed=sp&&sp.tps?`<b>${esc(sp.tps)}</b> tok/s <span class="tag ok" title="${esc(sp.source)} · ${esc(sp.hw||'')}">measured</span>${sp.peak?` <span class=mut>peak ${esc(Math.round(sp.peak))} @${esc(sp.streams)}</span>`:''}`
    :x.claimed_tps?`${esc(x.claimed_tps)} tok/s <span class="tag warn" title="the first tok/s figure in its README: unverified, may be an aggregate">claim</span>`:'<span class=mut>—</span>';
-  const fit=(x.slots||[]).length?`<span class=ok>→ ${esc(x.slots.join(', '))}</span> <span class=mut>${esc(x.kind)}</span>`:`<span class=mut>${esc(x.why||'')}</span>`;
-  const add=inCat?'<span class=mut>in catalog</span>':(x.slots||[]).length?`<button class=lnk onclick="rcAddFound('${esc(x.repo)}')">add</button>`:'';
+  const ds=x.draft_slots||[],dr=(d.drafts||{})[x.repo];
+  const fit=(x.slots||[]).length?`<span class=ok>→ ${esc(x.slots.join(', '))}</span> <span class=mut>${esc(x.kind)}</span>`
+   :ds.length?`<span class=mut>→ ${esc(ds.join(', '))} with an adapter</span>`:`<span class=mut>${esc(x.why||'')}</span>`;
+  const add=inCat?'<span class=mut>in catalog</span>':(x.slots||[]).length?`<button class=lnk onclick="rcAddFound('${esc(x.repo)}')">add</button>`
+   :dr?`<a class="lnk ${dst[dr.status]||''}" href="#rd-${esc(x.repo)}" title="see Adapter drafts below">draft ${esc(dr.status)}</a>`
+   :ds.length?(d.assistant?`<button class=lnk onclick="rcDraft('${esc(x.repo)}')" title="the assistant reads the repository and proposes how to build, start and stop it; nothing runs">draft adapter</button>`:'<span class=mut title="Configure › Assistant">needs the assistant</span>'):'';
   return `<tr><td><a class=lnk href="${esc(x.url)}" target=_blank rel=noopener>${esc(x.repo)}</a>${x.fork?' <span class=mut>fork</span>':''}<div class=mut style="font:10.5px var(--sans);white-space:normal;max-width:520px">${esc(x.description||'')}</div></td>
    <td>${esc(hwl[x.hw]||x.hw)}${x.units>1?' ×'+esc(x.units):''}</td><td>${speed}</td><td class=mut>${esc((x.pushed_at||'').slice(0,10))}</td><td class=mut>★${esc(x.stars||0)}</td><td>${fit}</td><td>${add}</td></tr>`}).join('');
  return `<div class="cfgsec rcat"><h4>Discover on GitHub <span class=mut>— public recipes for this cluster's hardware; speed is measured (our harness, tensorfold.dev) where anyone measured it</span></h4>
   <div class=radd>sort <select onchange="RDSORT=this.value;repaint('recipes',PANELS.find(x=>x.id=='recipes')._data)">${['fastest','newest','stars'].map(s=>`<option${s==RDSORT?' selected':''}>${s}</option>`).join('')}</select>
    hardware <select id=rd-hw onchange="RDHW=this.value;repaint('recipes',PANELS.find(x=>x.id=='recipes')._data)"><option value="">all (${shown.length})</option>${hwopts}</select>
-   <label><input type=checkbox${RDALL?' checked':''} onchange="RDALL=this.checked;repaint('recipes',PANELS.find(x=>x.id=='recipes')._data)"> include ones Noctyx cannot deploy here</label>
+   <label><input type=checkbox${RDALL?' checked':''} onchange="RDALL=this.checked;repaint('recipes',PANELS.find(x=>x.id=='recipes')._data)"> include ones that fit no slot here</label>
    <span class=mut>${D.ts?'searched '+esc(agoS(D.ts))+' · '+esc((D.items||[]).length)+' found':'not searched yet'}</span>
    <button class=act onclick="rcRun('recipeDiscover',{},'search GitHub')">search now</button></div>
-  ${rows?`<table>${rows}</table>`:`<div class=empty>${(D.items||[]).length?'none that Noctyx can deploy here: tick the box to see the rest':'nothing yet: search now'}</div>`}
+  ${rows?`<table>${rows}</table>`:`<div class=empty>${(D.items||[]).length?'none that fit a slot here: tick the box to see the rest':'nothing yet: search now'}</div>`}
   <div class=hint>“claim” is the first tok/s figure in a README: unverified, often an aggregate over many streams. Adding a recipe changes nothing that runs: deploy it from its slot above (it builds first, while the current one keeps serving).${(D.items||[]).some(x=>x.units==4)?' Recipes for 4 Sparks would need one slot across both pairs.':''}</div></div>`}
+/* adapter drafts: what the assistant proposes for a repository without a layout Noctyx knows. Shown whole (commands,
+   scripts, the quotes it gives and whether they are in the repository, what looks risky) so it can be judged. */
+function rcDrafts(d){
+ const R=Object.values(d.drafts||{}).sort((a,b)=>(b.ts||0)-(a.ts||0));
+ if(!R.length)return '';
+ const st={ready:'ok',approved:'ok',invalid:'bad',error:'bad',unsupported:''};
+ const cards=R.map(r=>{const dep=r.deploy||{},sha=(r.sha||'').slice(0,12);
+  const row=(k,v)=>v==null||v===''||(Array.isArray(v)&&!v.length)||(typeof v=='object'&&!Array.isArray(v)&&!Object.keys(v).length)?'':`<tr><td class=mut>${k}</td><td>${esc(typeof v=='string'?v:JSON.stringify(v))}</td></tr>`;
+  const cmds=['prepare','serve','start','stop','health','served','memory_gib','weights','settings'].map(k=>row(k,dep[k])).join('');
+  const files=Object.entries(r.files||{}).map(([f,t])=>`<details><summary>${esc(f)} <span class=mut>${esc(t.split('\n').length)} lines</span></summary><pre class=cfgpre>${esc(t)}</pre></details>`).join('');
+  const ev=(r.evidence||[]).map(e=>`<div class="${e.verified?'':'warn'}" title="${e.verified?'this text is in that file at this commit':'this text is NOT in that file: the assistant made it up or misquoted'}">${e.verified?'✓':'✗'} <span class=mut>${esc(e.field)} · ${esc(e.path)}:</span> “${esc(e.quote)}”</div>`).join('');
+  const li=(a,c,m)=>(a||[]).map(x=>`<div class=${c}>${m} ${esc(x)}</div>`).join('');
+  const fail=(r.failures||[]).slice(0,1).map(f=>`<div class=bad>failed on the slot at ${esc(f.stage)} (rc ${esc(f.rc)}) ${esc(agoS(f.ts))} <button class=lnk onclick="rcDraft('${esc(r.repo)}',true)" title="ask the assistant again, with that adapter and the end of its output">revise</button><details><summary>output</summary><pre class=cfgpre>${esc(f.tail||'')}</pre></details></div>`).join('');
+  return `<div class=rslot id="rd-${esc(r.repo)}">
+   <div class=rh><b><a class=lnk href="${esc(r.url||'')}" target=_blank rel=noopener>${esc(r.repo)}</a>@${esc(sha)}</b><span class="tag ${st[r.status]||''}">${esc(r.status)}</span><span class=mut>${r.model?esc(r.model)+' · ':''}${esc(agoS(r.ts))}${(r.slots||[]).length?' · for '+esc(r.slots.join(', ')):''}</span></div>
+   ${r.summary?`<div>${esc(r.summary)}</div>`:''}${r.reason?`<div class=mut>not supported: ${esc(r.reason)}</div>`:''}
+   ${cmds?`<table>${cmds}</table>`:''}${files}
+   ${ev?`<details${(r.evidence||[]).some(e=>!e.verified)?' open':''}><summary>what it quotes from the repository</summary>${ev}</details>`:''}
+   ${li(r.errors,'bad','✗')}${li(r.questions,'warn','?')}${li(r.risks,'warn','!')}
+   ${(r.weights_unpinned||[]).length?`<div class=mut>weights it names that could not be pinned: ${esc(r.weights_unpinned.join(', '))}</div>`:''}
+   ${r.notes?`<div class=mut>${esc(r.notes)}</div>`:''}${fail}
+   ${r.status=='approved'&&r.approved?`<div class=mut>in the catalog as ${esc(r.approved.name)}: prepare or deploy it from its slot above</div>`:''}
+   <div class=ract>
+    ${r.status=='ready'?`<button class=act onclick="rcApprove('${esc(r.repo)}')" title="put it in the catalog, pinned to this commit; nothing runs until you prepare or deploy it">approve → catalog</button>`:''}
+    <button class=act onclick="rcDraft('${esc(r.repo)}')"${d.assistant?'':' disabled'}>draft again</button>
+    <button class=act onclick="if(confirm('Discard the draft for ${esc(r.repo)}?'))rcRun('recipeDraftDiscard',{repo:'${esc(r.repo)}'},'discard draft')">discard</button>
+   </div></div>`}).join('');
+ return `<div class="cfgsec rcat"><h4>Adapter drafts <span class=mut>— how to build, start and stop a recipe that ships no layout Noctyx knows, proposed by the assistant from the repository at one commit. Nothing runs until you approve one and deploy it</span></h4>
+  <div class=rslots>${cards}</div>
+  <div class=hint>An adapter also runs the recipe's own scripts, as the slot's user: read them at that commit (the link) before you approve. A deployment through an adapter is asked two fixed prompts when it comes up, and the slot switches back if it cannot answer.</div></div>`}
+function rcDraft(full,revise){
+ const d=PANELS.find(x=>x.id=='recipes')._data||{},x=((d.discover||{}).items||[]).find(i=>i.repo==full),dr=(d.drafts||{})[full];
+ const slot=((x&&x.draft_slots)||(dr&&dr.slots)||[])[0];
+ rcRun('recipeDraft',{repo:full,...(slot?{slot}:{}),...(revise?{revise:true}:{})},(revise?'revise the adapter for ':'draft an adapter for ')+full)}
+function rcApprove(full){
+ const d=PANELS.find(x=>x.id=='recipes')._data||{},r=(d.drafts||{})[full];if(!r)return;
+ let name=((r.approved||{}).name)||full.split('/')[1].toLowerCase().replace(/[^a-z0-9.-]+/g,'-').replace(/^[^a-z0-9]+/,'').slice(0,48);
+ const warn=[...(r.risks||[]),...(r.questions||[]),...(r.evidence||[]).filter(e=>!e.verified).map(e=>'a quote it gives is not in '+e.path)];
+ name=prompt(`Catalog name for ${full}@${(r.sha||'').slice(0,12)} on ${(r.slots||[]).join(', ')}?\n\nIts commands and the recipe's own scripts will run as the slot's user when you prepare or deploy it.`+(warn.length?'\n\nLook at these first:\n- '+warn.join('\n- '):''),name);
+ if(!name)return;
+ rcRun('recipeDraftApprove',{repo:full,name:name.trim(),slots:r.slots||[],digest:r.digest},'approve '+name.trim())}
 function rcAddFound(full){
  const d=PANELS.find(x=>x.id=='recipes')._data||{},x=((d.discover||{}).items||[]).find(i=>i.repo==full);if(!x)return;
  let name=full.split('/')[1].toLowerCase().replace(/[^a-z0-9.-]+/g,'-').replace(/^[^a-z0-9]+/,'').slice(0,48);
@@ -2325,7 +2372,9 @@ function rcCatAdd(){
  const slots=[...document.querySelectorAll('input[name=rcs]:checked')].map(x=>x.value);
  const entry={repo:$('rca-r').value.trim(),kind:$('rca-k').value,ref:$('rca-f').value.trim()||'main',slots};
  rcRun('recipeCatalog',{name:$('rca-n').value.trim(),entry},'catalog add')}
-function rcCatRemove(k){if(confirm(`Remove ${k} from the catalog? (Nothing is stopped; refused while it is deployed.)`))rcRun('recipeCatalog',{name:k,remove:true},'catalog remove')}
+function rcCatRemove(k){if(!confirm(`Remove ${k} from the catalog? (Nothing is stopped; refused while it is deployed.)`))return;
+ const purge=confirm(`Also delete ${k}'s checkouts on its slots' heads?\n(OK: delete them. Cancel: keep them. Weights in a Hugging Face cache and container images stay either way.)`);
+ rcRun('recipeCatalog',{name:k,remove:true,...(purge?{purge:true}:{})},'catalog remove')}
 async function rcRun(action,params,what){
  RCJOB={text:what+': starting…',done:false};const show=()=>{const o=$('rc-out');if(o){o.classList.remove('hide');o.textContent=RCJOB.text;o.classList.toggle('bad',RCJOB.done&&RCJOB.rc!==0)}};show();
  const tok=localStorage.getItem(LS_TOK)||'';

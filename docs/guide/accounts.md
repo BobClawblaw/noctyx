@@ -46,7 +46,7 @@ Jobs an `operator` may run:
 - restores to staging or a fresh directory on the host;
 - hygiene fixes and database dumps;
 - HF harvest;
-- recipe deploy/prepare/stop/start/rollback, and recipe discovery;
+- recipe deploy/prepare/stop/start/rollback, recipe discovery, and asking for or discarding an adapter draft;
 - assistant **test** and LLM explanations.
 
 Admin-only actions (`ADMIN_ACTIONS` in `console.py`):
@@ -60,7 +60,7 @@ Admin-only actions (`ADMIN_ACTIONS` in `console.py`):
 - `setCheckpoints`
 - `configRestore`
 - `setConsoleDefaults` (save as site default)
-- `recipeCatalog`
+- `recipeCatalog`, `recipeDraftApprove` (an adapter draft into the catalog)
 - `upgradeComponent`, `upgradeEverywhere`, `pinRelease`
 - `reboot`, `rebootFinish`
 - `nasRest`

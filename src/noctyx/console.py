@@ -159,7 +159,16 @@ ACTIONS = {
     "recipeStart":    lambda p: [ORCH, "recipe-start", "--slot", p["slot"]],
     "recipeRollback": lambda p: [ORCH, "recipe-rollback", "--slot", p["slot"], "--yes"],
     "recipeCatalog":  lambda p: [ORCH, "recipe-catalog", "--name", p["name"]]
-                                + (["--remove"] if p.get("remove") else ["--json", json.dumps(p["entry"])]),
+                                + ((["--remove"] + (["--purge"] if p.get("purge") else [])) if p.get("remove")
+                                   else ["--json", json.dumps(p["entry"])]),
+    # adapters for recipes without a layout Noctyx knows: the assistant drafts one from the repository at one
+    # commit (read-only), an admin approves exactly the draft that was shown (its digest)
+    "recipeDraft":    lambda p: [ORCH, "recipe-draft", "--repo", p["repo"]] + (["--slot", p["slot"]] if p.get("slot") else [])
+                                + (["--revise"] if p.get("revise") else []),
+    "recipeDraftDiscard": lambda p: [ORCH, "recipe-draft", "--discard", "--repo", p["repo"]],
+    "recipeDraftApprove": lambda p: [ORCH, "recipe-draft", "--approve", "--repo", p["repo"], "--name", p["name"],
+                                     "--digest", p["digest"], "--yes"]
+                                    + (["--slots", ",".join(p["slots"])] if p.get("slots") else []),
     "policyApply": lambda: [ORCH, "policy-apply"],
     # a component alert's buttons: Noctyx's own upgrade (the orchestrator plans it again from the last versions
     # check, refuses what Noctyx does not install, and checks the host again after), or skipping one release
@@ -194,7 +203,8 @@ VALID_HOSTS = _valid_hosts(CFG)
 VALID_PROFILES = set(CFG.get("profiles", {}).keys())
 # host-REQUIRED actions: their builders index p["host"] directly; missing would KeyError
 HOST_REQUIRED = {"backupHost", "verifyHost", "reboot", "rebootFinish"}
-RECIPE_ACTIONS = {"recipeDeploy", "recipeStop", "recipeStart", "recipeRollback", "recipeCatalog"}
+RECIPE_ACTIONS = {"recipeDeploy", "recipeStop", "recipeStart", "recipeRollback", "recipeCatalog",
+                  "recipeDraft", "recipeDraftDiscard", "recipeDraftApprove"}
 PARAM_ACTIONS = HOST_REQUIRED | RECIPE_ACTIONS | {"upgradeComponent", "upgradeEverywhere", "skipRelease", "pinRelease", "setAssistant", "setAlerting", "copyTarget", "setHeal", "revertChange", "takeCheckpoint", "setCheckpoints", "configRestore", "setConsoleDefaults", "setSchedule", "restore", "hygieneFix", "setPolicy", "dumpsNow"}
 # Only these wait for the one-long-job slot; everything else (status, schedule
 # edits, probes) runs at once instead of queueing silently behind a 3-hour seed.
@@ -351,7 +361,7 @@ def console_mode():
 # what each action needs: everything else that changes something needs "operate"
 ADMIN_ACTIONS = {"setPolicy", "setSchedule", "setAssistant", "setAlerting", "applyAlerting",
                  "setHeal", "revertChange", "setCheckpoints", "configRestore",
-                 "setConsoleDefaults", "recipeCatalog", "upgradeComponent", "pinRelease",
+                 "setConsoleDefaults", "recipeCatalog", "recipeDraftApprove", "upgradeComponent", "pinRelease",
                  "upgradeEverywhere",
                  "reboot", "rebootFinish", "nasRest", "policyApply"}
 NEED_RANK = {"view": 0, "operate": 1, "admin": 2}
@@ -414,6 +424,17 @@ def valid_params(name: str, p: dict) -> bool:
             if p.get("remove"):
                 return p.get("name") in rc["catalog"]
             return not CM.validate_catalog_entry(p.get("name"), p.get("entry"), c)
+        if name in ("recipeDraft", "recipeDraftDiscard", "recipeDraftApprove"):
+            from noctyx import adapters
+            if not isinstance(p.get("repo"), str) or not adapters.GH_REPO.match(p["repo"]):
+                return False
+            if name == "recipeDraft":
+                return p.get("slot") is None or p["slot"] in rc["slots"]
+            if name == "recipeDraftApprove":
+                sl = p.get("slots") or []
+                return (bool(CM._RNAME.match(str(p.get("name") or ""))) and isinstance(sl, list)
+                        and all(x in rc["slots"] for x in sl) and bool(re.fullmatch(r"[0-9a-f]{16}", str(p.get("digest") or ""))))
+            return True
         if p.get("slot") not in rc["slots"]:
             return False
         if name == "recipeDeploy":

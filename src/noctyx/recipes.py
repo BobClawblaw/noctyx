@@ -115,10 +115,21 @@ def recipe_live(c, slot, timeout=3):
     base = f"http://{cm.addr(h)}:{s['port']}"
     out = {"ok": False, "models": [], "url": base}
     try:
-        with urllib.request.urlopen(base + "/health", timeout=timeout) as r:
-            hj = json.loads(r.read() or b"{}")
+        sp = (slot_records(c, slot)[0] or {}).get("spec") or {}        # a spec deployment names its own paths
+    except Exception:
+        sp = {}
+    try:
+        with urllib.request.urlopen(base + (sp.get("health") or "/health"), timeout=timeout) as r:
+            raw = r.read()
+        try:
+            hj = json.loads(raw or b"{}")
+        except ValueError:
+            if sp.get("health_json", True):
+                raise
+            hj = {}
+        hj = hj if isinstance(hj, dict) and sp.get("health_json", True) else {}
         out["status"] = hj.get("status")
-        with urllib.request.urlopen(base + "/v1/models", timeout=timeout) as r:
+        with urllib.request.urlopen(base + (sp.get("models") or "/v1/models"), timeout=timeout) as r:
             out["models"] = [m.get("id") for m in json.loads(r.read()).get("data", []) if m.get("id")]
         out["ok"] = hj.get("status", "ok") == "ok" and bool(out["models"])
         for k in ("max_batch_size", "warming"):
@@ -129,6 +140,9 @@ def recipe_live(c, slot, timeout=3):
     except Exception as e:
         out["error"] = str(getattr(e, "reason", e))[:120]
     return out
+
+
+LAST_OUTPUT = ""      # the end of what the last script on a node printed: what a failed adapter is revised from
 
 
 def _slot_user(c, h):
@@ -144,6 +158,7 @@ def _root_stream(c, h, script):
     else:
         s_ = c["server"]["ssh"]
         argv = ["ssh", *cm.SSH_OPTS, "-i", s_["key"], f"{_slot_user(c, h)}@{cm.addr(h)}", "sudo -n bash -s"]
+    global LAST_OUTPUT
     p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     p.stdin.write(script.encode())
     p.stdin.close()
@@ -155,6 +170,7 @@ def _root_stream(c, h, script):
             out = out[-2000:]
         sys.stdout.write("  " + line if not line.startswith("NX_") else "")
         sys.stdout.flush()
+    LAST_OUTPUT = "".join(out)[-8000:]
     return p.wait(), "".join(out)
 
 
@@ -373,6 +389,15 @@ sudo -u {q(user)} bash -c {q(put)} || exit 12
         r2, _ = cm._root_stream(c, h, script + "\n".join(steps) + "\n") if steps else (0, "")
         if r2:
             raise RuntimeError(f"prepare failed (rc={r2})")
+    elif cat["kind"] == "spec" and cat.get("deploy"):
+        from noctyx import adapters, recipespec
+        spec, afiles, errs = adapters.expand(cat["deploy"], cat.get("files"))
+        if errs:
+            raise RuntimeError("invalid catalog deploy: " + "; ".join(errs))
+        r1, _ = cm._root_stream(c, h, script + adapters.put_script(d, user, afiles))
+        if r1:
+            raise RuntimeError(f"checkout failed, or the adapter's files could not be written (rc={r1})")
+        rec["adapter"] = (cat.get("adapter") or {}).get("digest") or True
     elif cat["kind"] == "spec":
         from noctyx import recipespec
         r1, _ = cm._root_stream(c, h, script + f"test -r {q(d + '/recipe.toml')} || exit 18\n")
@@ -384,6 +409,7 @@ sudo -u {q(user)} bash -c {q(put)} || exit 12
         spec, errs = recipespec.parse_deploy_toml(rt.stdout or "")
         if errs or not spec:
             raise RuntimeError("invalid recipe.toml [deploy]: " + ("; ".join(errs) if errs else "missing [deploy] section"))
+    if cat["kind"] == "spec":
         senv, missing = recipespec.resolve_settings(spec, {**env, spec["port_env"]: str(s["port"])})
         if missing:
             raise RuntimeError(f"recipe.toml [deploy.settings] missing required setting(s): {', '.join(missing)}")
@@ -401,6 +427,8 @@ sudo -u {q(user)} bash -c {q(put)} || exit 12
         rec["spec"] = spec
         rec["expect"] = list(spec.get("served") or [])
         rec["unit_text"] = _unit_text(rec, slot, s, senv)
+    elif cat["kind"] == "spark":
+        pass
     elif cat["kind"] == "script":
         chk = (f"cd {q(d)} && test -x start.sh && test -x stop.sh"
                f" && if grep -q DRY_RUN start.sh; then set -a; . ./.env; set +a; DRY_RUN=1 ./start.sh; fi")
@@ -454,8 +482,15 @@ def _switch(c, slot, frm, to, wait_lock=0):
     sdowns = [(frm or {})["dir"]] if (frm or {}).get("kind") == "script" else []
     spec_downs = [((frm or {})["dir"], ((frm or {}).get("spec") or {}).get("stop"))] if (frm or {}).get("kind") == "spec" and ((frm or {}).get("spec") or {}).get("stop") else []
     to_spec = (to or {}).get("spec") or {}
-    health_path = to_spec.get("health") or "/health"
     models_path = to_spec.get("models") or "/v1/models"
+
+    def probe(sp, ok=False):
+        """Shell that is true when a deployment's health path answers (ok: and says it is ready)."""
+        u = f"http://127.0.0.1:{port}{sp.get('health') or '/health'}"
+        if sp.get("health_json", True) is False:
+            return f"curl -sf -m 3 -o /dev/null {u}"
+        return f"curl -s -m 3 {u} 2>/dev/null | grep -q " + ("'\"status\": *\"ok\"'" if ok else "'\"status\"'")
+    answers = list(dict.fromkeys([probe(to_spec), probe((frm or {}).get("spec") or {})]))
     ht = max(health_timeout(s), int(to_spec.get("start_timeout_s") or 0))
     lines = [f"""set -uo pipefail
 cd /
@@ -468,7 +503,7 @@ if ! flock -n 9; then
   echo "GPU lock $LOCK is held:"; ps -o pid=,etime=,args= -p "$(fuser "$LOCK" 2>/dev/null | tr -s ' ' ',' | sed 's/^,//')" 2>/dev/null | cut -c1-160
   {f'echo "waiting up to {wait_lock}s"; flock -w {wait_lock} 9 ||' if wait_lock else ''} exit 75
 fi
-alive() {{ curl -s -m 3 http://127.0.0.1:{port}{health_path} 2>/dev/null | grep -q '"status"'; }}
+alive() {{ {' || '.join(answers)}; }}
 echo "== stop ({rec_label(frm)})"
 for u in {' '.join(q(u) for u in stop)}; do
   if systemctl is-enabled -q "$u" 2>/dev/null || systemctl is-active -q "$u" 2>/dev/null; then x systemctl disable --now "$u"; fi
@@ -501,7 +536,7 @@ if [ -n "$busy" ]; then echo "the GPU is still in use:"; echo "$busy"; exit 77; 
     lines.append(f"""x systemctl enable {q(unit)} >/dev/null 2>&1; t0=$(date +%s); n=0
 x systemctl start --no-block {q(unit)} || exit 78
 while :; do
-  if alive && curl -s -m 3 http://127.0.0.1:{port}{health_path} | grep -q '"status": *"ok"' && curl -s -m 3 http://127.0.0.1:{port}{models_path} | grep -q '"id"'; then break; fi
+  if {probe(to_spec, ok=True)} && curl -s -m 3 http://127.0.0.1:{port}{models_path} | grep -q '"id"'; then break; fi
   st=$(systemctl show -p ActiveState --value {q(unit)})
   if [ "$st" = failed ] || {{ [ "$st" = inactive ] && [ $(( $(date +%s) - t0 )) -gt 20 ]; }}; then
     echo "{unit} is $st:"; journalctl -u {q(unit)} --since "@$t0" -n 40 --no-pager -o cat; exit 79; fi
@@ -629,6 +664,10 @@ def recipe_plan(c, slot, name=None, ref=None):
                 plan["sha"] = cm._resolve_ref(cat["repo"], ref or cat.get("ref") or "main")
             except Exception as e:
                 plan["blockers"].append(str(e)[:200])
+            pin = (cat.get("adapter") or {}).get("sha")
+            if pin and plan.get("sha") and plan["sha"] != pin:
+                plan["blockers"].append(f"{name}'s adapter was approved for commit {pin[:12]}, not {plan['sha'][:12]}: "
+                                        f"draft and approve one for that commit (`noctyx recipe-draft`)")
     try:
         holder = cm.spindle_holder(f"recipe-{slot}")
         if holder:
@@ -649,6 +688,7 @@ def _print_plan(p, what):
 
 
 def cmd_recipe_deploy(a):
+    from noctyx import adapters
     cm = _cm()
     c = cm.cfg()
     p = recipe_plan(c, a.slot, a.recipe, a.ref)
@@ -666,6 +706,7 @@ def cmd_recipe_deploy(a):
             except Exception as e:
                 print(f"prepare FAILED: {e} — nothing was stopped")
                 cm.audit("recipe-deploy", slot=a.slot, recipe=a.recipe, rc=1, stage="prepare", error=str(e)[:200])
+                adapters.note_failure(c, a.recipe, "prepare", 1, f"{LAST_OUTPUT}\n{e}")
                 sys.exit(1)
             print(f"prepared in {cm.fmt_duration(time.time() - t0)}", flush=True)
             if a.prepare_only:
@@ -673,6 +714,14 @@ def cmd_recipe_deploy(a):
             cur, _, _ = slot_records(c, a.slot)
             t1 = time.time()
             rc, models = cm._switch(c, a.slot, cur, new, wait_lock=a.wait_lock * 60)
+            tail = LAST_OUTPUT
+            if rc == 0 and new.get("adapter"):
+                # an adapter is a guess until its server answers: a port that is up and cannot chat goes back
+                sl = recipe_slot(c, a.slot)
+                ok, what = adapters.smoke(f"http://{cm.addr(cm.host_by_name(c, sl['head']))}:{sl['port']}", models, new.get("spec"))
+                print(f"  smoke    {'ok' if ok else 'FAILED'}: {what}", flush=True)
+                if not ok:
+                    rc, tail = adapters.SMOKE_RC, f"{tail}\nsmoke test: {what}"
             if rc == 0:
                 new.update(models=models, deployed_ts=time.time(), state="serving")
                 _record(a.slot, current=new, previous=cur,
@@ -690,10 +739,14 @@ def cmd_recipe_deploy(a):
                       " or pass --wait-lock MINUTES")
                 cm.audit("recipe-deploy", slot=a.slot, recipe=a.recipe, rc=75, stage="lock")
                 sys.exit(75)
-            print(f"✗ {rec_label(new)} did not come up (rc={rc}): switching back to {rec_label(cur)}", flush=True)
+            print(f"✗ {rec_label(new)} {'failed its smoke test' if rc == adapters.SMOKE_RC else 'did not come up'} (rc={rc}): "
+                  f"switching back to {rec_label(cur)}", flush=True)
+            adapters.note_failure(c, a.recipe, "smoke" if rc == adapters.SMOKE_RC else "start", rc, tail)
             back = 1
             if cur:
                 back, models = cm._switch(c, a.slot, new, cur, wait_lock=600)
+            elif rc == adapters.SMOKE_RC:
+                cm._switch(c, a.slot, new, None, wait_lock=600)       # nothing to go back to: do not leave it serving
             _record(a.slot, event={"event": "deploy", "to": rec_label(new), "from": rec_label(cur), "rc": rc,
                                    "rolled_back": back == 0})
             cm.audit("recipe-deploy", slot=a.slot, recipe=a.recipe, sha=new["sha"], rc=rc, rolled_back=back == 0)
@@ -790,9 +843,9 @@ def recipe_summary(c, live=True):
         disc = json.loads(cm.DISCOVER_FILE.read_text())
     except Exception:
         disc = {}
-    from noctyx import discover
+    from noctyx import adapters, discover, llm
     return {"slots": slots, "catalog": rc_["catalog"], "kinds": list(RECIPE_KINDS), "discover": disc,
-            "hw_labels": discover.GPU_LABEL}
+            "hw_labels": discover.GPU_LABEL, "drafts": adapters.drafts_view(), "assistant": bool(llm.configured())}
 
 
 def cmd_recipe_status(a):
@@ -919,7 +972,105 @@ def validate_catalog_entry(name, e, c):
         errs.append("prepare: a one-line command, or false")
     if "prepare" in e and e.get("kind") != "script":
         errs.append("prepare: script recipes only")
+    if ("deploy" in e or "files" in e) and e.get("kind") != "spec":
+        errs.append("deploy, files: spec recipes only")
+    elif "deploy" in e:
+        from noctyx import adapters
+        errs += adapters.expand(e["deploy"], e.get("files"))[2]
+    elif "files" in e:
+        errs.append("files: only with deploy")
+    ad = e.get("adapter")
+    if ad is not None and not (isinstance(ad, dict) and "deploy" in e and _SHA.match(str(ad.get("sha", "")))
+                               and all(isinstance(v, (str, int, type(None))) for v in ad.values())):
+        errs.append("adapter: the record of an approved draft (its commit sha), with deploy")
     return errs
+
+
+def purge_checkouts(c, name, cat):
+    """Delete a recipe's checkouts (<root>/<name>/<12 hex>, each a git checkout) on the heads of its slots, and
+    forget what was prepared from it. Weights it downloaded elsewhere (a Hugging Face cache) and container
+    images are not Noctyx's to find: they stay."""
+    cm = _cm()
+    rc_ = recipes_cfg(c)
+    q = shlex.quote
+    if not _RNAME.match(name or ""):
+        raise RuntimeError(f"not a recipe name: {name}")
+    st = _recipe_state()
+    for slot in cat.get("slots") or []:
+        s = rc_["slots"].get(slot)
+        if not s or not slot_deploys(s):
+            continue
+        cur, prev, _ = slot_records(c, slot)
+        if any((r or {}).get("recipe") == name for r in (cur, prev)):
+            print(f"  {slot}: {name} is its current or previous deployment: its checkouts stay")
+            continue
+        h = cm.host_by_name(c, s["head"])
+        user = _slot_user(c, h)
+        base = f"{_tilde(s.get('root') or rc_['root'], cm._home(c, h, user))}/{name}"
+        rc, _ = cm._root_stream(c, h, f"""set -u
+B={q(base)}
+[ -d "$B" ] || {{ echo "no checkouts of {name} on {h['name']}"; exit 0; }}
+for d in "$B"/*; do
+  case "$(basename "$d")" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) continue ;; esac
+  [ -d "$d/.git" ] && [ ! -L "$d" ] || continue
+  [ -x "$d/.noctyx/daemon.sh" ] && sudo -u {q(user)} bash "$d/.noctyx/daemon.sh" stop
+  echo "delete $d ($(du -sh "$d" 2>/dev/null | cut -f1))"; rm -rf --one-file-system "$d"
+done
+rmdir "$B" 2>/dev/null || echo "$B keeps what Noctyx did not put there"
+""")
+        if rc:
+            print(f"  {slot}: could not delete the checkouts on {h['name']} (rc={rc})")
+        (st["slots"].get(slot) or {}).get("prepared", {}).pop(name, None)
+    _save_recipe_state(st)
+
+
+def cmd_recipe_prepare_due(a):
+    """The nightly run's share (recipes.auto_prepare, off unless set): prepare catalog recipes that are not
+    what their slot serves and were not prepared at their present commit, so a deploy is a short switch."""
+    from noctyx import adapters
+    cm = _cm()
+    c = cm.cfg()
+    n = (c.get("recipes") or {}).get("auto_prepare", 0)
+    n = 1 if n is True else int(n or 0)
+    if not n:
+        print("recipe-prepare-due: off (recipes.auto_prepare)")
+        return
+    rc_ = recipes_cfg(c)
+    done = bad = 0
+    for slot, s in rc_["slots"].items():
+        if not slot_deploys(s):
+            continue
+        cur, _, _ = slot_records(c, slot)
+        for name, cat in rc_["catalog"].items():
+            if done >= n:
+                break
+            if slot not in (cat.get("slots") or []):
+                continue
+            sl = _recipe_state()["slots"].get(slot) or {}
+            try:
+                sha = cm._resolve_ref(cat["repo"], cat.get("ref") or "main")
+            except Exception as e:
+                print(f"  {name}: {str(e)[:160]}")
+                continue
+            if ((cur or {}).get("recipe") == name and cur.get("sha") == sha) or \
+                    ((sl.get("prepared") or {}).get(name) or {}).get("sha") == sha or (sl.get("prepare_failed") or {}).get(name) == sha:
+                continue
+            done += 1
+            try:
+                with cm.spindle_lock(f"recipe-{slot}", what=f"recipe-prepare-due {name} on {slot}"):
+                    cm.recipe_prepare(c, slot, name)
+                    print(f"✓ prepared {name}@{sha[:12]} for {slot}", flush=True)
+            except cm.SpindleBusy:
+                print(f"  {slot} is busy: {name} waits for another night")
+            except Exception as e:
+                bad += 1
+                print(f"✗ prepare {name} for {slot}: {e}", flush=True)
+                adapters.note_failure(c, name, "prepare", 1, f"{LAST_OUTPUT}\n{e}")
+                st = _recipe_state()
+                st["slots"].setdefault(slot, {}).setdefault("prepare_failed", {})[name] = sha
+                _save_recipe_state(st)
+                cm.audit("recipe-prepare", slot=slot, recipe=name, sha=sha, rc=1, error=str(e)[:200])
+    sys.exit(1 if bad else 0)
 
 
 def cmd_recipe_catalog(a):
@@ -934,13 +1085,16 @@ def cmd_recipe_catalog(a):
         using = [n for n, s in recipe_summary(c, live=False)["slots"].items() if (s["current"] or {}).get("recipe") == a.name]
         if using:
             sys.exit(f"{a.name} is deployed on {', '.join(using)}: deploy something else there first")
+        if getattr(a, "purge", False):
+            purge_checkouts(c, a.name, cat[a.name])
         cat.pop(a.name)
     else:
         e = json.loads(a.json)
         errs = validate_catalog_entry(a.name, e, c)
         if errs:
             sys.exit("invalid: " + "; ".join(errs))
-        cat[a.name] = {k: e[k] for k in ("repo", "ref", "kind", "slots", "env", "overrides", "prepare") if k in e}
+        cat[a.name] = {k: e[k] for k in ("repo", "ref", "kind", "slots", "env", "overrides", "prepare", "deploy",
+                                          "files", "adapter") if k in e}
     r["catalog"] = cat
     cm._write_block("recipes", r)
     cm.audit("recipe-catalog", name=a.name, removed=bool(a.remove))

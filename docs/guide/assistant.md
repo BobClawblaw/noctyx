@@ -388,6 +388,9 @@ Use an `https://` URL if the endpoint is off the trusted network.
   - per-node state (up, GPU, root filesystem, failed units, the reboot flag);
   - LLM server stats and the last 24 hours' token, request and GPU energy totals;
   - NAS free space and RAID state, and the titles of open hygiene findings.
+- **Adapter drafts** (`recipe-draft`, and the nightly run for up to `recipes.auto_draft` repositories): a public
+  GitHub repository's file list and up to 48000 characters of its files, the slot's GPU, memory, machine count
+  and port, and, for a revision, the previous adapter and the redacted end of its failed deployment's output.
 - **Ask:** your questions and, redacted, what each lookup returned (live numbers, query results, facts, alerts,
   backup state, file names from snapshots and, for operators, log lines).
 - **Diagnosis:** the problem's text and evidence from that machine, redacted like a tool's output:

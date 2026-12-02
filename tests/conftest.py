@@ -38,7 +38,8 @@ def no_site_pins():
     from noctyx import components
     components.SITE_PINS_FILE = _SITE_FILE.parent / "version-pins.json"
     components.apply_site_pins({})
-    from noctyx import answers, llm
+    from noctyx import adapters, answers, llm
+    adapters.FILE = _SITE_FILE.parent / "recipe-drafts.json"        # nor its adapter drafts
     answers.FILE = _SITE_FILE.parent / "slot-answers.json"          # nor its slots' recorded replies
     llm.HEALTH = _SITE_FILE.parent / "assistant-health.json"
     from noctyx import logdigest, relnotes

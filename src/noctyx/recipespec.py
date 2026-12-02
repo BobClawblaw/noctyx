@@ -97,6 +97,10 @@ def validate_deploy(dep):
     if not isinstance(models, str) or not _URL_PATH.match(models):
         errs.append("deploy.models: URL path starting with /")
 
+    health_json = dep.get("health_json", True)
+    if not isinstance(health_json, bool):
+        errs.append("deploy.health_json: true or false")
+
     served = dep.get("served") or []
     if not isinstance(served, list) or any(not _one_line(x) for x in served):
         errs.append("deploy.served: list of non-empty model id strings")
@@ -152,6 +156,7 @@ def validate_deploy(dep):
         "start_timeout_s": timeout,
         "port_env": port_env,
         "health": health,
+        "health_json": health_json,
         "models": models,
         "served": [x.strip() for x in served],
         "weights": weights,

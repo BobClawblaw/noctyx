@@ -1869,8 +1869,13 @@ from noctyx.recipes import (  # noqa: E402
     _GPU_SNIPPET, parse_gpu_use, slot_gpu_use, gpu_use_line, _answers_after,
     recipe_plan, _print_plan, cmd_recipe_deploy, _slot_op, cmd_recipe_stop,
     cmd_recipe_start, cmd_recipe_rollback, recipe_summary, cmd_recipe_status,
-    cmd_recipe_adopt, validate_catalog_entry, cmd_recipe_catalog,
+    cmd_recipe_adopt, validate_catalog_entry, cmd_recipe_catalog, cmd_recipe_prepare_due,
 )
+
+
+def _recipe_draft(a):
+    from noctyx import adapters
+    return adapters.cmd_recipe_draft(a)
 
 
 def _log_digest(a):
@@ -2607,7 +2612,8 @@ def cmd_nightly(a):
     own process so one failure never skips the rest."""
     me = [sys.executable, str(pathlib.Path(__file__).resolve())]
     env = {**os.environ, "NOCTYX_FOREGROUND": "1"}
-    steps = [["hf-harvest"], ["recipe-discover"], ["versions"], ["rehearse", "--due"], ["log-digest"]]
+    steps = [["hf-harvest"], ["recipe-discover"], ["recipe-draft", "--auto"], ["recipe-prepare-due"], ["versions"],
+             ["rehearse", "--due"], ["log-digest"]]
     if datetime.datetime.now().isoweekday() == 7:
         steps += [["prune"], ["verify"]]
     print(f"=== noctyx nightly {datetime.datetime.now().isoformat(timespec='seconds')} ===", flush=True)
@@ -2869,6 +2875,20 @@ def main():
     rcat = sub.add_parser("recipe-catalog", help="add/replace (--json) or --remove a catalog recipe")
     rcat.add_argument("--name", required=True); g2 = rcat.add_mutually_exclusive_group(required=True)
     g2.add_argument("--json"); g2.add_argument("--remove", action="store_true")
+    rcat.add_argument("--purge", action="store_true", help="with --remove: also delete its checkouts on its slots' heads")
+    rdr = sub.add_parser("recipe-draft", help="ask the assistant for a deploy adapter for a recipe repo without a layout "
+                         "Noctyx knows; --approve puts a ready draft in the catalog")
+    rdr.add_argument("--repo", help="OWNER/NAME on GitHub"); rdr.add_argument("--slot", help="the slot it should run on")
+    rdr.add_argument("--ref", help="branch, tag or commit (default: the default branch's head)")
+    rdr.add_argument("--revise", action="store_true", help="draft again from how the last one failed on the slot")
+    rdr.add_argument("--auto", action="store_true", help="draft for the best found recipes that need one (the nightly run)")
+    rdr.add_argument("--show", action="store_true"); rdr.add_argument("--json", action="store_true")
+    rdr.add_argument("--discard", action="store_true")
+    rdr.add_argument("--approve", action="store_true"); rdr.add_argument("--name", help="--approve: the catalog name")
+    rdr.add_argument("--slots", help="--approve: comma-separated slots (default: the ones it was drafted for)")
+    rdr.add_argument("--digest", help="--approve: refuse unless the draft is still this one")
+    rdr.add_argument("--yes", action="store_true")
+    sub.add_parser("recipe-prepare-due", help="prepare catalog recipes not yet prepared at their commit (recipes.auto_prepare; the nightly run)")
     rdi = sub.add_parser("recipe-discover", help="search GitHub for recipes that fit this cluster; rank by measured speed or recency")
     rdi.add_argument("--sort", choices=["fastest", "newest", "stars"], default="fastest")
     rdi.add_argument("--hw", choices=[k for k, _, _ in discover.GPU_KINDS],
@@ -2980,7 +3000,7 @@ def main():
                "policy-show": cmd_policy_show, "dumps": cmd_dumps, "hf-harvest": cmd_hf_harvest,
                "recipe-deploy": cmd_recipe_deploy, "recipe-stop": cmd_recipe_stop, "recipe-start": cmd_recipe_start,
                "recipe-rollback": cmd_recipe_rollback, "recipe-status": cmd_recipe_status,
-               "recipe-catalog": cmd_recipe_catalog, "recipe-adopt": cmd_recipe_adopt, "slot-check": _slot_check, "log-digest": _log_digest, "recipe-discover": discover.cmd_recipe_discover, "nightly": cmd_nightly, "install-head": cmd_install_head, "console-set": cmd_console_set, "user": cmd_user, "setup": cmd_setup, "assistant-set": cmd_assistant_set, "versions": cmd_versions,
+               "recipe-catalog": cmd_recipe_catalog, "recipe-adopt": cmd_recipe_adopt, "slot-check": _slot_check, "log-digest": _log_digest, "recipe-discover": discover.cmd_recipe_discover, "recipe-draft": _recipe_draft, "recipe-prepare-due": cmd_recipe_prepare_due, "nightly": cmd_nightly, "install-head": cmd_install_head, "console-set": cmd_console_set, "user": cmd_user, "setup": cmd_setup, "assistant-set": cmd_assistant_set, "versions": cmd_versions,
                "upgrade": cmd_upgrade, "versions-skip": cmd_versions_skip, "versions-pin": cmd_versions_pin, "heal": cmd_heal, "heal-set": cmd_heal_set,
                "changes": cmd_changes, "ssh-log": lambda a: __import__("noctyx.sshlog").sshlog.cmd(a), "revert": cmd_revert, "checkpoint": cmd_checkpoint, "checkpoints": cmd_checkpoints,
                "checkpoint-set": cmd_checkpoint_set, "config-history": cmd_config_history, "signals-set": cmd_signals_set,

@@ -25,7 +25,7 @@ def _cm():
 
 DISCOVER_BASE = ["tensorfold recipe"]
 DISCOVER_HW = {"gb10": ["dgx-sparks tensorfold", "2x-dgx-sparks", "dual dgx spark tensorfold"],
-               "rtx5090": ["rtx-5090 tensorfold", "rtx 5090 recipe"],
+               "rtx5090": ["rtx-5090 tensorfold", "rtx 5090 recipe", "5090 tensorfold"],
                "mac": ["m5 ultra tensorfold", "mlx m5 ultra recipe"]}
 
 
@@ -51,7 +51,7 @@ def _http(url, timeout=20, raw=False):
     return b.decode("utf-8", "replace") if raw else json.loads(b)
 
 
-def _gh_search(q, per_page=40):
+def _gh_search(q, per_page=100):
     """Unauthenticated repository search (10/min: callers pace it). No token is involved anywhere."""
     u = "https://api.github.com/search/repositories?" + urllib.parse.urlencode({"q": q, "sort": "updated", "per_page": per_page})
     return _http(u).get("items") or []
@@ -174,7 +174,7 @@ def _hw_match(cls, units, hw):
     return hw_key(hw) == cls
 
 
-def recipe_discover(c, limit=80):
+def recipe_discover(c, limit=60):
     rc_ = _cm().recipes_cfg(c)
     slots = rc_["slots"]
     shw = {n: slot_hw(c, n, s) for n, s in slots.items()}           # slot -> (gpu key, devices)
@@ -191,10 +191,10 @@ def recipe_discover(c, limit=80):
         time.sleep(6.5)                      # unauthenticated search: 10 requests a minute
     have = {re.sub(r"(\.git)?/*$", "", v.get("repo", "")).lower(): k for k, v in rc_["catalog"].items()}
     speeds = _speed_sources(c)
-    items, n_here, n_away = [], 0, 0
+    items, n_hw, n_away = [], {}, 0       # at most `limit` for each kind of GPU here: one kind never crowds out another
     site_hw = {k for k, _ in shw.values() if k} | ({"mac"} if macs else set())
     for full, it in sorted(seen.items(), key=lambda kv: kv[1].get("pushed_at") or "", reverse=True):
-        if it.get("archived") or n_here >= limit:
+        if it.get("archived"):
             continue
         br = it.get("default_branch") or "main"
         toml_ = _raw(full, br, "recipe.toml") or ""
@@ -214,9 +214,9 @@ def recipe_discover(c, limit=80):
         if cls == "other":
             continue
         here = cls in site_hw
-        if not here and n_away >= limit // 4:      # other hardware: a few for context, never crowding this site's out
+        if n_hw.get(cls, 0) >= limit if here else n_away >= limit // 4:     # other hardware: a few for context
             continue
-        n_here, n_away = n_here + here, n_away + (not here)
+        n_hw[cls], n_away = n_hw.get(cls, 0) + here, n_away + (not here)
         if spec:
             kind = "spec"
         else:
@@ -227,11 +227,12 @@ def recipe_discover(c, limit=80):
         models = [w["repo"] for w in (spec.get("weights") or [])] if spec else []
         if not models:
             models = re.findall(r'^\s*(?:repo|converted_repo|published_repo)\s*=\s*"([\w.-]+/[\w.-]+)"', toml_, re.M)
-        fits, why = [], None
+        fits, why, draftable = [], None, []
         same = {n: g for n, (k, g) in shw.items() if k == cls}       # this site's slots with that GPU
         lbl = GPU_LABEL.get(cls, cls)
         if kind is None:
             why = "no [deploy] spec, spark/, setup.sh + serve.sh or start.sh + stop.sh: needs an adapter"
+            draftable = sorted(n for n, g in same.items() if g == units and slots[n].get("deploy", True) is not False)
         elif cls == "mac" and not same:
             why = "Apple silicon: recipes deploy as systemd units, so a macOS host can be monitored, not a slot"
         elif not same:
@@ -256,7 +257,8 @@ def recipe_discover(c, limit=80):
                       "description": (it.get("description") or "")[:200], "stars": it.get("stargazers_count", 0),
                       "pushed_at": it.get("pushed_at"), "fork": it.get("fork"), "hw": cls, "units": units, "kind": kind,
                       "deployable": bool(fits), "spec": bool(spec),
-                      "models": models[:3], "slots": fits, "why": why, "speed": best, "claimed_tps": claim,
+                      "models": models[:3], "slots": fits, "draft_slots": draftable, "why": why, "speed": best,
+                      "claimed_tps": claim,
                       "in_catalog": have.get(f"https://github.com/{full}".lower())})
     return {"ts": time.time(), "items": items, "queries": queries, "owners": owners,
             "slots": {n: {"hw": k, "label": GPU_LABEL.get(k, k), "gpus": g} for n, (k, g) in shw.items()}}

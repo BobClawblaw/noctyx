@@ -114,6 +114,10 @@ Regenerate them with `python3 tools/screenshots.py`.
 - Recipe discovery: public recipes on GitHub that fit your hardware, ranked by **measured** speed (your own
   harness runs, tensorfold.dev) ahead of a README's claims. Repos declaring the open [`[deploy]` spec](docs/spec/recipe-deploy.md)
   in `recipe.toml` (`kind: "spec"`) are detected automatically and deployed with no adapter.
+- Adapters for recipes that ship no layout Noctyx knows: the assistant reads the repository at one commit and
+  drafts how to build, start and stop it; Noctyx checks the draft against the repository, an admin approves it,
+  and a deployment through it that cannot answer two fixed prompts switches the slot back
+  ([recipes guide](docs/guide/recipes.md#adapters)).
 
 **Cache**
 - A Hugging Face mirror on the head: every node's downloads are harvested into one store and served back
