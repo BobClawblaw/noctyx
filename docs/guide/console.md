@@ -202,7 +202,8 @@ Each card also shows:
 - on a watch-only slot (one that Noctyx reports but never switches), that it is watch-only.
 
 Below the cards, **Discover on GitHub** searches for public recipes that fit this cluster's hardware. Sort them by
-`fastest`, `newest` or `stars`, and **add** one to the **Catalog**.
+`fastest`, `newest` or `stars`, narrow them to one kind of **hardware** (RTX 5090, DGX Spark, …), and **add** one
+to the **Catalog**.
 
 The CLI equivalents are `recipe-deploy`, `recipe-stop`, `recipe-start`, `recipe-rollback`, `recipe-status`,
 `recipe-catalog` and `recipe-discover`.

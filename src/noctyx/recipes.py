@@ -790,7 +790,9 @@ def recipe_summary(c, live=True):
         disc = json.loads(cm.DISCOVER_FILE.read_text())
     except Exception:
         disc = {}
-    return {"slots": slots, "catalog": rc_["catalog"], "kinds": list(RECIPE_KINDS), "discover": disc}
+    from noctyx import discover
+    return {"slots": slots, "catalog": rc_["catalog"], "kinds": list(RECIPE_KINDS), "discover": disc,
+            "hw_labels": discover.GPU_LABEL}
 
 
 def cmd_recipe_status(a):

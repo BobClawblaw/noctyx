@@ -125,6 +125,11 @@ def test_discover_hw_helpers_and_schedule_parsing():
     assert discover._hw_class("dual-dgx-sparks-llama") == ("gb10", 2)
     assert discover.discover_rank({"speed": {"tps": 100}, "pushed_at": "2026-01-01"}, "fastest") > \
            discover.discover_rank({"claimed_tps": 999, "pushed_at": "2026-11-01"}, "fastest")
+    found = [{"repo": "a/spark", "hw": "gb10", "claimed_tps": 50}, {"repo": "b/5090", "hw": "rtx5090", "claimed_tps": 90},
+             {"repo": "c/5090", "hw": "rtx5090", "speed": {"tps": 60}}]
+    assert [x["repo"] for x in discover.discover_rows(found, "fastest")] == ["c/5090", "b/5090", "a/spark"]
+    assert [x["repo"] for x in discover.discover_rows(found, "fastest", "rtx5090")] == ["c/5090", "b/5090"]
+    assert discover.discover_rows(found, "fastest", "mac") == []
 
     assert schedule.parse_duration("6h") == 6 * 3600
     assert schedule.parse_duration("1d") == 86400

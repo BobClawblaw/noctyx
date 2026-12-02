@@ -273,6 +273,11 @@ def discover_rank(x, sort):
     return ((2, sp) if sp else (1, x.get("claimed_tps")) if x.get("claimed_tps") else (0, 0), x.get("pushed_at") or "")
 
 
+def discover_rows(items, sort, hw=None):
+    """The found recipes in listing order; `hw` (a GPU_KINDS key) keeps only the ones built for that hardware."""
+    return sorted((x for x in items if not hw or x.get("hw") == hw), key=lambda x: discover_rank(x, sort), reverse=True)
+
+
 def cmd_recipe_discover(a):
     cm = _cm()
     c = cm.cfg()
@@ -282,8 +287,9 @@ def cmd_recipe_discover(a):
     tmp = DISCOVER_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(d))
     os.replace(tmp, DISCOVER_FILE)
-    rows = sorted(d["items"], key=lambda x: discover_rank(x, a.sort), reverse=True)
-    print(f"{len(rows)} recipes for this cluster's hardware (of {len(d['items'])} found), by {a.sort}:")
+    rows = discover_rows(d["items"], a.sort, a.hw)
+    what = f"{GPU_LABEL[a.hw]} recipes" if a.hw else "recipes for this cluster's hardware"
+    print(f"{len(rows)} {what} (of {len(d['items'])} found), by {a.sort}:")
     for x in rows:
         sp = x["speed"]
         s = f"{sp['tps']:>6} tok/s ({sp['source']})" if sp and sp.get("tps") else \

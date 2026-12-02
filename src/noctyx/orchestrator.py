@@ -2871,6 +2871,8 @@ def main():
     g2.add_argument("--json"); g2.add_argument("--remove", action="store_true")
     rdi = sub.add_parser("recipe-discover", help="search GitHub for recipes that fit this cluster; rank by measured speed or recency")
     rdi.add_argument("--sort", choices=["fastest", "newest", "stars"], default="fastest")
+    rdi.add_argument("--hw", choices=[k for k, _, _ in discover.GPU_KINDS],
+                     help="list only the recipes built for this hardware (the search and the saved results stay complete)")
     us_ = sub.add_parser("user", help="console accounts: add | del | passwd | role | token | list")
     us_.add_argument("op", choices=["add", "del", "passwd", "role", "token", "list"]); us_.add_argument("--name")
     us_.add_argument("--revoke", action="store_true", help="token: remove the user's API token")

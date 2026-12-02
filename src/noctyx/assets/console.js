@@ -2273,13 +2273,17 @@ function rRecipes(d){
    <button class=act onclick="rcCatAdd()">add</button></div>
   <div class=hint><b>spark</b>: a TP-pair recipe run with <code>python3 -m spark up|down</code>; the slot's link settings are written into its <code>cluster.toml</code>. <b>systemd</b>: a one-GPU recipe with <code>setup.sh</code> + <code>serve.sh</code>. Models download through the Hugging Face mirror on ${(window.NX_CFG||{}).nas||'nas'}.</div></div>
  </div>`}
-let RDSORT='fastest',RDALL=false;
+let RDSORT='fastest',RDALL=false,RDHW='';
 function rcDiscover(d){
  const D=d.discover||{},have=new Set(Object.values(d.catalog||{}).map(v=>(v.repo||'').toLowerCase().replace(/(\.git)?\/*$/,'')));
  const rank=x=>{const sp=(x.speed||{}).tps;return RDSORT=='newest'?[0,x.pushed_at||'']:RDSORT=='stars'?[x.stars||0,x.pushed_at||'']:[sp?2:x.claimed_tps?1:0,sp||x.claimed_tps||0,x.pushed_at||'']};
  const cmp=(a,b)=>{const A=rank(a),B=rank(b);for(let i=0;i<A.length;i++){if(A[i]<B[i])return 1;if(A[i]>B[i])return -1}return 0};
- const items=(D.items||[]).filter(x=>RDALL||(x.slots||[]).length).sort(cmp);
+ const shown=(D.items||[]).filter(x=>RDALL||(x.slots||[]).length);
  const hwl={gb10:'GB10',rtx5090:'RTX 5090',mac:'Mac'};
+ const hwn={};shown.forEach(x=>hwn[x.hw]=(hwn[x.hw]||0)+1);
+ if(RDHW&&!hwn[RDHW])RDHW='';
+ const hwopts=Object.keys(hwn).sort((a,b)=>hwn[b]-hwn[a]||(a<b?-1:1)).map(k=>`<option value="${esc(k)}"${k==RDHW?' selected':''}>${esc((d.hw_labels||{})[k]||hwl[k]||k)} (${hwn[k]})</option>`).join('');
+ const items=shown.filter(x=>!RDHW||x.hw==RDHW).sort(cmp);
  const rows=items.map(x=>{const sp=x.speed,inCat=x.in_catalog||have.has(('https://github.com/'+x.repo).toLowerCase());
   const speed=sp&&sp.tps?`<b>${esc(sp.tps)}</b> tok/s <span class="tag ok" title="${esc(sp.source)} · ${esc(sp.hw||'')}">measured</span>${sp.peak?` <span class=mut>peak ${esc(Math.round(sp.peak))} @${esc(sp.streams)}</span>`:''}`
    :x.claimed_tps?`${esc(x.claimed_tps)} tok/s <span class="tag warn" title="the first tok/s figure in its README: unverified, may be an aggregate">claim</span>`:'<span class=mut>—</span>';
@@ -2289,10 +2293,11 @@ function rcDiscover(d){
    <td>${esc(hwl[x.hw]||x.hw)}${x.units>1?' ×'+esc(x.units):''}</td><td>${speed}</td><td class=mut>${esc((x.pushed_at||'').slice(0,10))}</td><td class=mut>★${esc(x.stars||0)}</td><td>${fit}</td><td>${add}</td></tr>`}).join('');
  return `<div class="cfgsec rcat"><h4>Discover on GitHub <span class=mut>— public recipes for this cluster's hardware; speed is measured (our harness, tensorfold.dev) where anyone measured it</span></h4>
   <div class=radd>sort <select onchange="RDSORT=this.value;repaint('recipes',PANELS.find(x=>x.id=='recipes')._data)">${['fastest','newest','stars'].map(s=>`<option${s==RDSORT?' selected':''}>${s}</option>`).join('')}</select>
+   hardware <select id=rd-hw onchange="RDHW=this.value;repaint('recipes',PANELS.find(x=>x.id=='recipes')._data)"><option value="">all (${shown.length})</option>${hwopts}</select>
    <label><input type=checkbox${RDALL?' checked':''} onchange="RDALL=this.checked;repaint('recipes',PANELS.find(x=>x.id=='recipes')._data)"> include ones Noctyx cannot deploy here</label>
    <span class=mut>${D.ts?'searched '+esc(agoS(D.ts))+' · '+esc((D.items||[]).length)+' found':'not searched yet'}</span>
    <button class=act onclick="rcRun('recipeDiscover',{},'search GitHub')">search now</button></div>
-  ${rows?`<table>${rows}</table>`:'<div class=empty>nothing yet: search now</div>'}
+  ${rows?`<table>${rows}</table>`:`<div class=empty>${(D.items||[]).length?'none that Noctyx can deploy here: tick the box to see the rest':'nothing yet: search now'}</div>`}
   <div class=hint>“claim” is the first tok/s figure in a README: unverified, often an aggregate over many streams. Adding a recipe changes nothing that runs: deploy it from its slot above (it builds first, while the current one keeps serving).${(D.items||[]).some(x=>x.units==4)?' Recipes for 4 Sparks would need one slot across both pairs.':''}</div></div>`}
 function rcAddFound(full){
  const d=PANELS.find(x=>x.id=='recipes')._data||{},x=((d.discover||{}).items||[]).find(i=>i.repo==full);if(!x)return;

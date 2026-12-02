@@ -325,7 +325,12 @@ for, such as a Mac's launchd job.
 ```sh
 sudo noctyx recipe-discover                  # --sort fastest (default)
 sudo noctyx recipe-discover --sort newest      # or --sort stars
+sudo noctyx recipe-discover --hw rtx5090       # list only the recipes for one kind of hardware
 ```
+
+`--hw` takes a hardware key: `gb10` (DGX Spark), `rtx-pro-6000`, `rtx5090`, `rtx5080`, `rtx4090`, `rtx3090`,
+`h200`, `h100`, `b200`, `a100`, `l40s` or `mac`. It narrows the printed list only: the search and the saved
+results stay complete.
 
 - **Search.** It runs unauthenticated GitHub repository searches. No token is used. The searches are spaced 6.5 s
   apart to stay under GitHub's limit. Archived repos are skipped. Up to 80 results for this site's hardware are
@@ -372,7 +377,8 @@ the catalog and deploys nothing. The nightly run (`noctyx nightly`) runs it ever
 Below the cards:
 
 - **Discover on GitHub:** the results, sorted by fastest, newest or stars. Measured speeds are tagged `measured`
-  and README figures `claim`. An option shows the recipes Noctyx cannot deploy here. **search now** runs
+  and README figures `claim`. An option shows the recipes Noctyx cannot deploy here. **hardware** narrows the
+  list to one kind (RTX 5090, DGX Spark, …) and gives the count for each. **search now** runs
   `recipe-discover`. **add** puts a fitting result into the catalog.
 - **Catalog:** the entries, a form to add one, and **remove**.
 
