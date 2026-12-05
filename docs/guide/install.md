@@ -415,7 +415,9 @@ sudo noctyx install-agent                          # every Linux host Noctyx bac
 sudo noctyx install-agent --host gpu-01 --profile config   # the node's own backup unit runs this profile
 ```
 
-A node you add after the first setup needs two steps before that, both on the head:
+A node you add after the first setup is added from the console (**Machines → ＋ add machine**) or with one command,
+`sudo noctyx enrol --name gpu-09 --address 192.0.2.29`, which runs every step below in order and can be run again
+after a failure (see [Console](console.md#adding-a-machine)). By hand, it needs two steps before the agent, both on the head:
 
 ```bash
 sudo noctyx init --yes --node gpu-09=192.0.2.29    # add it to the site config (or re-run `sudo noctyx init`)

@@ -44,6 +44,8 @@ already publishes; POST whitelisted actions, tokened unless NOCTYX_CONSOLE_AUTH=
                               hygiene, alerts, self-repair, changes (the /machine page)
   GET  /api/v1/hf-mirror/tree  what the model mirror holds: kind › owner › repo › revision › files, sizes, gaps
   GET  /api/v1/ssh-log/<h>    SSH logins there, read from its log: ?days=1|7|30, head=1 adds the head key's, refresh=1
+  GET  /api/v1/enrol          machines being added (their steps), links found between machines, the head's key
+  POST /api/v1/enrol/probe    what the head finds at an address (admin; changes nothing)
   GET  /api/v1/machines       every machine on one page: health and why, vitals, what it serves, storage, backups, signals
   GET  /api/v1/changes        every change Noctyx made, what is in effect, its checkpoint, whether it can be undone
   GET  /api/v1/checkpoints    the checkpoint snapshots per machine (cached 5 min; ?refresh=1)
@@ -189,6 +191,15 @@ ACTIONS = {
     "skipRelease": lambda p: [ORCH, "versions-skip", "--host", p["host"], "--component", p["component"]]
                              + (["--undo"] if p.get("undo") else ["--release", p["release"]]),
     "dumpsNow":   lambda p: [ORCH, "dumps"] + (["--host", p["host"]] if p.get("host") else []),
+    # a new machine: added to the site config and brought in step by step (noctyx enrol), taken out again;
+    # machines found cabled to each other, joined so the link is checked (noctyx links)
+    "hostAdd":    lambda p: [ORCH, "enrol", "--name", p["name"], "--address", p["address"]]
+                            + (["--user", p["user"]] if p.get("user") else []),
+    "hostEnrol":  lambda p: [ORCH, "enrol", "--host", p["host"]],
+    "hostRemove": lambda p: [ORCH, "host-remove", "--host", p["host"], "--yes"],
+    "linksScan":  lambda: [ORCH, "links"],
+    "linkJoin":   lambda p: [ORCH, "link-join", "--a", p["a"], "--b", p["b"], "--name", p["name"]],
+    "linkRemove": lambda p: [ORCH, "link-remove", "--name", p["name"]],
     "setSchedule": lambda p: [ORCH, "schedule-set", "--profile", p["profile"]]
                              + (["--host", p["host"]] if p.get("host") else [])
                              + ({"disable": ["--disable"], "reset": ["--reset"]}.get(p.get("mode"))
@@ -205,7 +216,8 @@ VALID_PROFILES = set(CFG.get("profiles", {}).keys())
 HOST_REQUIRED = {"backupHost", "verifyHost", "reboot", "rebootFinish"}
 RECIPE_ACTIONS = {"recipeDeploy", "recipeStop", "recipeStart", "recipeRollback", "recipeCatalog",
                   "recipeDraft", "recipeDraftDiscard", "recipeDraftApprove"}
-PARAM_ACTIONS = HOST_REQUIRED | RECIPE_ACTIONS | {"upgradeComponent", "upgradeEverywhere", "skipRelease", "pinRelease", "setAssistant", "setAlerting", "copyTarget", "setHeal", "revertChange", "takeCheckpoint", "setCheckpoints", "configRestore", "setConsoleDefaults", "setSchedule", "restore", "hygieneFix", "setPolicy", "dumpsNow"}
+PARAM_ACTIONS = HOST_REQUIRED | RECIPE_ACTIONS | {"upgradeComponent", "upgradeEverywhere", "skipRelease", "pinRelease", "setAssistant", "setAlerting", "copyTarget", "setHeal", "revertChange", "takeCheckpoint", "setCheckpoints", "configRestore", "setConsoleDefaults", "setSchedule", "restore", "hygieneFix", "setPolicy", "dumpsNow",
+                                             "hostAdd", "hostEnrol", "hostRemove", "linkJoin", "linkRemove"}
 # Only these wait for the one-long-job slot; everything else (status, schedule
 # edits, probes) runs at once instead of queueing silently behind a 3-hour seed.
 LONG_ACTIONS = {"backup", "verify", "copy", "copyTarget", "prune", "backupHost", "verifyHost", "restore", "hygieneFix", "upgradeComponent",
@@ -363,7 +375,8 @@ ADMIN_ACTIONS = {"setPolicy", "setSchedule", "setAssistant", "setAlerting", "app
                  "setHeal", "revertChange", "setCheckpoints", "configRestore",
                  "setConsoleDefaults", "recipeCatalog", "recipeDraftApprove", "upgradeComponent", "pinRelease",
                  "upgradeEverywhere",
-                 "reboot", "rebootFinish", "nasRest", "policyApply"}
+                 "reboot", "rebootFinish", "nasRest", "policyApply",
+                 "hostAdd", "hostEnrol", "hostRemove", "linkJoin", "linkRemove"}
 NEED_RANK = {"view": 0, "operate": 1, "admin": 2}
 _LOGIN_FAILS = None          # ip -> [failures, locked_until]; kept on disk so a restart does not reset it
 _LOGIN_LOCK = threading.Lock()
@@ -417,6 +430,21 @@ def token() -> str:
 
 
 def valid_params(name: str, p: dict) -> bool:
+    if name in ("hostAdd", "linkJoin", "linkRemove", "hostEnrol", "hostRemove"):
+        from noctyx import agent as AG
+        c = CM.cfg()
+        names = {h["name"] for h in c["hosts"] if h.get("enabled", True) is not False}
+        if name == "hostAdd":
+            try:
+                AG._name(p.get("name")), AG._address(p.get("address"))
+            except AG.Bad:
+                return False
+            return p.get("user") in (None, "") or bool(AG.USER.match(str(p["user"])))
+        if name in ("hostEnrol", "hostRemove"):      # checked against the file: the host may be minutes old
+            return p.get("host") in names
+        if name == "linkJoin":
+            return p.get("a") in names and p.get("b") in names and p["a"] != p["b"] and bool(AG.NAME.match(str(p.get("name") or "")))
+        return p.get("name") in (c.get("links") or {})
     if name in RECIPE_ACTIONS:
         c = CM.cfg()
         rc = CM.recipes_cfg(c)
@@ -3096,6 +3124,12 @@ class H(BaseHTTPRequestHandler):
                 return self._json(machines_view())
             except Exception as e:
                 return self._json({"error": f"{type(e).__name__}: {str(e)[:200]}"}, 500)
+        if p == "/api/v1/enrol":
+            from noctyx import enrol
+            c = CM.cfg()
+            return self._json({"pending": enrol.pending(c), "links": enrol.links_view(c),
+                               "ssh_user": c["server"]["ssh"]["user"], "head_key": enrol.head_key(c),
+                               "names": [h["name"] for h in c["hosts"]]})
         if p == "/api/v1/changes":
             return self._json(changes_view())
         if p == "/api/v1/checkpoints":
@@ -3296,6 +3330,19 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "id": sid, "minutes": mins})
             except Exception as e:
                 return self._json({"error": str(e)[:200]}, 502)
+        if self.path == "/api/v1/enrol/probe":       # what is at an address: a login and a few reads, nothing changed
+            if not self._allowed("admin"):
+                return self._deny("admin")
+            body = self._read_json()
+            if body is None:
+                return
+            from noctyx import enrol, agent as AG
+            try:
+                return self._json(enrol.probe(CM.cfg(), AG._address(body.get("address")), body.get("user") or None))
+            except AG.Bad as e:
+                return self._json({"error": str(e)}, 400)
+            except Exception as e:
+                return self._json({"error": f"{type(e).__name__}: {str(e)[:200]}"}, 502)
         if self.path != "/api/v1/action":
             return self._json({"error": "not found"}, 404)
         # NOCTYX_CONSOLE_AUTH=0 disables the token gate (dev mode, systemd unit). The gate

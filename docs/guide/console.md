@@ -133,6 +133,50 @@ look first. Each card shows:
 
 Click a machine's name, or **open →**, for its own page. The page refreshes every 20 seconds (`GET /api/v1/machines`).
 
+### Adding a machine
+
+**＋ add machine** (an admin's action) asks for the machine's address or name on the network and the login to
+use there (the site's ssh user when left empty). **look at it** logs in with the head's key and changes nothing:
+it shows the system, the hardware, and whether Noctyx will back the machine up (Linux) or only monitor it (a Mac).
+What is missing is named with its fix: passwordless sudo for the login, Homebrew on a Mac. The login is expected
+to have passwordless sudo. A machine that does not let the head's own key in yet is still reached when it lets in
+a key of the login user or of the site's ssh user from their home on the head (`~/.ssh/id_ed25519` and the like):
+the page says so, and adding the machine uses that key once to put the head's key into the login's
+`authorized_keys`. When no key is let in, the page shows the head's key line to authorise by hand. When nothing is missing, give it a name and **add to the fleet**.
+
+The machine is written to the site config marked `"enrolling": true` and brought in step by step; this is
+`noctyx enrol`, and each step is the command you would run by hand:
+
+| | Linux | Mac |
+|---|---|---|
+| the head logs in and has sudo | ✓ | ✓ |
+| repository, key and endpoint login (`setup repos`; `nas-rest deploy` when the endpoint is on the NAS) | ✓ | |
+| backup agent (`install-agent`) | ✓ | |
+| exporter, certificate and Prometheus target (`tool install-node-metrics` / `install-mac-metrics`) | ✓ | ✓ |
+| the network path to the head, measured (`probe`) | ✓ | |
+| what is installed, against the pins (`versions`) | ✓ | ✓ |
+| links to other machines | ✓ | ✓ |
+| the mark comes off: it is in the fleet | ✓ | ✓ |
+
+A card for the machine shows each step and its result while it runs. The scheduler takes no backup of a machine
+that is still being added. A run that stops at a failed step keeps what was done: fix the cause and press **run
+again** (`sudo noctyx enrol --host NAME`). **remove** takes the machine out of the site config
+(`noctyx host-remove`); its repository and what was installed on it stay. The site config as it was before each
+of these is in `noctyx config-history`.
+
+### Links between machines
+
+Machines are added one at a time. Two that are cabled to each other are noticed afterwards: every Mac is asked
+for its Thunderbolt ports that carry RDMA, their addresses and the hardware address at the other end, and two
+machines whose answers point at each other are a link. It is looked for when a machine is added and with **find
+links** (`noctyx links`), and shown as a card: the two machines, the ports on each side and their speed.
+
+**join** records the link under a name in the site config (`links`), with what it looks like now as what to
+expect: the number of ports, the speed, and each machine's addresses on the link. A joined link is checked with
+every tick (`noctyx links --check`): RDMA enabled on both, every port active, the speed not lower, and an answer
+across each cable. Its card says what is wrong, and the alert `MachineLinkDegraded` fires after ten minutes of
+it. **forget** stops the checks.
+
 ## Machine (`/machine?host=…`)
 
 One machine, everything at once, with what you can do about it. To walk the fleet, use **‹ ›**, the arrow keys
@@ -301,7 +345,19 @@ out of those known. Off keeps four numbers in bigger type.
 **Grid columns** (`cols`) forces the node grid to that many columns. *Auto* (0, the default) picks the most
 columns whose tiles still fit the screen.
 
+**Machines** (`order`, `hide`) sets which machines have a tile and in which order. The list in settings moves a
+machine earlier or later with ↑ and ↓ and switches it between *shown* and *hidden*:
+
+- `order` is a list of machine names: they come first on the wall, in that order, and every other machine follows
+  in the site's own order. A machine added later therefore appears at the end without anyone editing the list.
+- `hide` is a list of machine names left off the wall. The header's fleet totals still count them.
+- With more machines than one screen holds, put the ones to see at a glance first and set **Fit** to `scroll`: the
+  grid then scrolls through the rest. With `shrink`, every shown machine is on the one screen, smaller.
+- A name the site no longer has is ignored.
+
 Any wall browser can choose its view in the URL without touching settings:
+
+- `?nodes=gpu-01,gpu-02` shows only those machines, in that order, on this wall.
 
 - `/kiosk?page=1` pins one page (numbered as above) and uses `shrink`.
 - `?alerts=2` and `?backups=2` add the two pages (`0` takes one away).

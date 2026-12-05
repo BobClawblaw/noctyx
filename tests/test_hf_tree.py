@@ -3,6 +3,7 @@
 hosts holding each repo, with its refs file moved to the Noctyx name, and --local-dir downloads harvested under
 the repo their commit belongs to."""
 import json
+import pytest
 import os
 import pathlib
 import subprocess
@@ -269,3 +270,25 @@ def test_the_kiosk_setting_sends_numbers_and_booleans_the_site_config_accepts():
     assert "(k=='rotation'||k=='dense')?v=='true':(k=='fit'?v:+v)" in line
     assert not o.validate_console({"kiosk": {"cols": 3, "dense": True, "alerts": 2}})[1]
     assert o.validate_console({"kiosk": {"cols": "3"}})[1]
+
+
+def test_the_kiosk_takes_an_order_and_a_hidden_list_of_machine_names():
+    from noctyx import orchestrator as o
+    ok, errs = o.validate_console({"kiosk": {"order": ["mac-2", "gpu-01"], "hide": ["nas.local"]}})
+    assert not errs and ok["kiosk"] == {"order": ["mac-2", "gpu-01"], "hide": ["nas.local"]}
+    for bad in ({"order": "gpu-01"}, {"order": ["a", "a"]}, {"hide": [3]}, {"order": ["<b>"]}, {"hide": ["x" * 80]}):
+        assert o.validate_console({"kiosk": bad})[1], bad
+    js = (pathlib.Path(o.__file__).parent / "assets" / "console.js").read_text()
+    fn = next(l for l in js.splitlines() if l.startswith("const kioskOrder=")) + "\n" + js.splitlines()[
+        [i for i, l in enumerate(js.splitlines()) if l.startswith("const kioskOrder=")][0] + 1]
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    run = lambda k: json.loads(subprocess.run(["node", "-e", fn + f";console.log(JSON.stringify(kioskOrder(['a','b','c','d'],{json.dumps(k)})))"],
+                                              capture_output=True, text=True, check=True).stdout)
+    assert run({}) == ["a", "b", "c", "d"]
+    assert run({"order": ["c", "gone", "a"]}) == ["c", "a", "b", "d"]             # named first, the rest follow; a removed one is skipped
+    assert run({"order": ["d"], "hide": ["b", "d"]}) == ["a", "c"]
+    assert run({"order": ["d", "b"], "only": True}) == ["d", "b"]                 # ?nodes=d,b
+

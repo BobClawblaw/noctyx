@@ -164,6 +164,7 @@ repository in `hosts[].repo`. The example's `spindle` key is not read. A host's 
 | `ssh_user` | overrides `server.ssh.user` for this host | `server.ssh.user` |
 | `boot`, `root_disk`, `lvm`, `vg`, `lv`, `restore_template` | bare-metal restore facts written to the directory inventory | none |
 | `used_gb` | shown by `noctyx hosts` | none |
+| `enrolling` | `true` while `noctyx enrol` (the console's **add machine**) is bringing the host in: the scheduler takes no backup of it. The last step removes the key | absent |
 
 **Only Linux hosts are backed up.** A host with `"os": "macos"` is always monitored only, whatever its `repo` or
 `backup` say:
@@ -174,6 +175,23 @@ repository in `hosts[].repo`. The example's `spindle` key is not read. A host's 
 
 A Mac can still be the head: `init` writes its own entry with `"local": true` and `"backup": false`. A Linux head's
 entry gets `"local": true` and its own repository (unless you answer no, or pass `--no-head-backup`).
+
+## links
+
+Machines cabled to each other, written by `noctyx link-join` (the console's **join**) from what the machines
+report, and read by `noctyx links --check`:
+
+```json
+"links": {
+  "studio-pair": { "kind": "thunderbolt-rdma", "members": ["mac-1", "mac-2"],
+                   "expect": { "ports": 2, "speed_gbit": 80 },
+                   "addresses": { "mac-1": ["198.51.100.1", "203.0.113.1"], "mac-2": ["198.51.100.2", "203.0.113.2"] } }
+}
+```
+
+`expect` is what the link looked like when it was joined; a check that finds fewer active ports, a lower speed,
+RDMA off or no answer across a cable reports the link as degraded. `addresses` are each member's addresses on
+the link, for whatever serves across it.
 
 ## profiles
 

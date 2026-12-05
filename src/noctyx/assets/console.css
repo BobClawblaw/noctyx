@@ -99,6 +99,9 @@ a.menu-title{text-decoration:none;display:inline-flex;align-items:center;gap:6px
 .setrow{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;align-items:start;padding:8px 0}
 .setrow>label{font:600 12px var(--sans);padding-top:6px} .setrow .hint{grid-column:2;font:11px var(--sans);color:var(--fg-faint)}
 .setrow.dim{opacity:.45}
+.kset{display:flex;flex-direction:column;gap:3px;margin-bottom:6px} .kset>div{display:grid;grid-template-columns:1.6em 1fr auto auto 5.2em;gap:4px;align-items:center;font:12px var(--mono)}
+.kset>div.off>b{opacity:.45;text-decoration:line-through} .kset button{background:var(--bg-3);border:1px solid var(--line);color:var(--fg-dim);border-radius:4px;padding:2px 7px;font:11px var(--mono);cursor:pointer}
+.kset button.on{color:var(--ok)} .kset button:disabled{opacity:.3;cursor:default}
 .setrow>.seg{justify-self:start}
 /* About */
 .about{display:flex;flex-direction:column;gap:14px}
@@ -387,6 +390,18 @@ tr.hl td{background:color-mix(in srgb,var(--warn) 13%,transparent)}
 .mx{display:flex;flex-direction:column;gap:12px}
 .mxbar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:baseline;font:12px var(--mono)}
 .mxbar b{font-size:15px}
+/* add machine: the dialog, the steps of a machine being added, links between machines */
+.amwrap{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:70;display:flex;align-items:flex-start;justify-content:center;padding-top:9vh}
+.ambox{background:var(--bg-1);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;width:min(660px,94vw);font:13px/1.5 var(--sans);display:flex;flex-direction:column;gap:10px;color:var(--fg)}
+.ambox h3{margin:0;font-size:15px}
+.ambox label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--fg-dim)}
+.ambox input{background:var(--bg-0);border:1px solid var(--line);color:var(--fg);padding:6px 8px;border-radius:4px;font:13px var(--mono)}
+.amrow{display:flex;gap:10px;flex-wrap:wrap} .amrow>label{flex:1;min-width:180px}
+.amfacts{display:grid;grid-template-columns:8.5em 1fr;gap:2px 10px;font-size:12px} .amfacts>span:nth-child(odd){color:var(--fg-dim)}
+.amfix{background:var(--bg-0);border:1px solid var(--line-soft);padding:8px;font:11px/1.45 var(--mono);white-space:pre-wrap;word-break:break-all;border-radius:4px;user-select:all}
+.amsteps{display:flex;flex-direction:column;gap:2px;font:12px/1.5 var(--sans)} .amstep{display:grid;grid-template-columns:1.4em 1fr}
+.amstep.ok>span:first-child{color:var(--ok)} .amstep.failed{color:var(--bad)} .amstep.running>span:first-child{color:var(--warn)} .amstep.pending{color:var(--fg-dim)}
+.amjob{font:12px/1.5 var(--sans);margin-bottom:10px}
 .mxgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:12px}
 .mxc{background:var(--bg-1);border:1px solid var(--line-soft);border-left:4px solid var(--ok);border-radius:var(--radius);padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .mxc.warn{border-left-color:var(--warn)} .mxc.bad{border-left-color:var(--bad)}

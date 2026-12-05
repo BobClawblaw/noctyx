@@ -1937,10 +1937,18 @@ def validate_console(s):
             errs.append("kiosk: an object")
         else:
             ko = {}
-            for k in ("alerts", "backups", "rotation", "fit", "dense", "cols"):
+            for k in ("alerts", "backups", "rotation", "fit", "dense", "cols", "order", "hide"):
                 if k in kio:
                     v = kio[k]
-                    if k in ("rotation", "dense"):
+                    if k in ("order", "hide"):
+                        # machine names: `order` puts them first on the wall in this order, `hide` takes them off it.
+                        # A name the site no longer has is ignored there, so a removed machine breaks nothing
+                        if (not isinstance(v, list) or len(v) > 200 or len(set(map(str, v))) != len(v)
+                                or any(not isinstance(x, str) or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", x) for x in v)):
+                            errs.append(f"kiosk.{k}: a list of machine names, each once")
+                        else:
+                            ko[k] = v
+                    elif k in ("rotation", "dense"):
                         if not isinstance(v, bool):
                             errs.append(f"kiosk.{k}: true or false")
                         else:
@@ -2724,6 +2732,8 @@ def _sched_plan(c, state):
     now, local_dt = time.time(), datetime.datetime.now()
     rows = []
     for h in backup_hosts(c):
+        if h.get("enrolling"):           # still being added (noctyx enrol): no agent yet, so nothing is due
+            continue
         for prof, rule in effective_schedule(c, h["name"]).items():
             k = f"{h['name']}/{prof}"
             l = last.get((h["name"], prof))
@@ -2749,6 +2759,14 @@ def cmd_tick(a):
     c = cfg()
     if not a.dry_run:
         ensure_rest(c)
+        if c.get("links"):               # joined links between machines: looked at again, metrics for the alert
+            try:
+                from noctyx import enrol
+                for n, r in enrol.check(c).items():
+                    if not r["ok"]:
+                        print(f"  LINK {n}: {'; '.join(r['why'])}")
+            except Exception as e:
+                print(f"  WARN links not checked: {e}")
     state = _sched_state()
     rows, errors = _sched_plan(c, state)
     now = time.time()
@@ -2986,6 +3004,8 @@ def main():
         sp.add_argument("--no-follow", action="store_true",
                         help="start the detached job and return immediately")
 
+    from noctyx import enrol
+    enrol.add_parsers(sub)
     a = p.parse_args()
     if a.cmd in DETACHABLE and not (_inline() or a.foreground or (a.cmd == "reboot" and (a.plan or not (a.yes or a.finish)))
                                      or (a.cmd.startswith("recipe-") and a.cmd != "recipe-start"
@@ -3005,7 +3025,8 @@ def main():
                "changes": cmd_changes, "ssh-log": lambda a: __import__("noctyx.sshlog").sshlog.cmd(a), "revert": cmd_revert, "checkpoint": cmd_checkpoint, "checkpoints": cmd_checkpoints,
                "checkpoint-set": cmd_checkpoint_set, "config-history": cmd_config_history, "signals-set": cmd_signals_set,
                "config-restore": cmd_config_restore, "self-checkpoint": cmd_self_checkpoint,
-               "self-rollback": cmd_self_rollback, "alerting-set": cmd_alerting_set, "alerting-apply": cmd_alerting_apply, "alerting-test": cmd_alerting_test, "sudoers": cmd_sudoers, "build-deb": cmd_build_deb}[a.cmd]
+               "self-rollback": cmd_self_rollback, "alerting-set": cmd_alerting_set, "alerting-apply": cmd_alerting_apply, "alerting-test": cmd_alerting_test, "sudoers": cmd_sudoers, "build-deb": cmd_build_deb,
+               **enrol.HANDLERS}[a.cmd]
     rc = 0
     try:
         handler(a)

@@ -234,6 +234,11 @@ groups:
     expr: @METRIC_PREFIX@_nfs_probe_running_seconds > 180
     labels: {severity: critical}
     annotations: {summary: "{{ $labels.host }}: an NFS mount has not answered the probe for {{ $value | humanizeDuration }} (a hung mount: anything that touches it waits)"}
+  - alert: MachineLinkDegraded
+    expr: @METRIC_PREFIX@_link_ok == 0
+    for: 10m
+    labels: {severity: warning}
+    annotations: {summary: "{{ $labels.link }}: the {{ $labels.kind }} link between {{ $labels.a }} and {{ $labels.b }} has lost a port, its speed or its answers (noctyx links --check says which)"}
   - alert: NfsProbeFailing
     expr: @METRIC_PREFIX@_nfs_probe_ok == 0
     for: 10m

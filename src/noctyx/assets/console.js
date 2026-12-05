@@ -243,7 +243,7 @@ if(VIEW=='machine'){
   if(e.key=='ArrowLeft')mxStep(-1);else if(e.key=='ArrowRight')mxStep(1)});
 }
 if(VIEW=='machines'){
- PANELS.splice(0,PANELS.length,{id:'machines',title:'Machines',sp:12,h:0,int:20,render:rMachines,api:()=>fetchJSON('/api/v1/machines')});
+ PANELS.splice(0,PANELS.length,{id:'machines',title:'Machines',sp:12,h:0,int:20,render:rMachines,api:async()=>{const [m,e]=await Promise.all([fetchJSON('/api/v1/machines'),fetchJSON('/api/v1/enrol').catch(()=>null)]);m.enrol=e;return m}});
  document.getElementById('desk').classList.add('stack');
 }
 if(VIEW=='heal'){
@@ -449,6 +449,20 @@ function fxGroup(s){const on=NXT.face().style=='phosphor',fx=s.fx||NXT.FXDEF,
 function setTheme(id){NXT.save({theme:id});pushAccount();setRender()}
 function setKiosk(k,v){const val=(k=='rotation'||k=='dense')?v=='true':(k=='fit'?v:+v);NXT.save({kiosk:{[k]:val}});pushAccount();setRender();
  if(VIEW=='kiosk'){kioskPg=0;const p=PANELS.find(x=>x.id=='kiosk');if(p&&p._data!==undefined)repaint('kiosk',p._data)}}
+/* the wall's machines: their order (first on the wall first) and which are left off it */
+var KN={names:null,busy:false};
+function kioskNames(){if(KN.names||KN.busy)return;KN.busy=true;fetchJSON('/api/v1/metrics').then(m=>{KN.names=m.order||Object.keys(m.hosts||{});KN.busy=false;setRender()}).catch(()=>{KN.busy=false})}
+function kioskList(){const k=NXT.eff().kiosk;return kioskOrder(KN.names||[],{order:k.order,hide:[]})}
+function setKioskList(patch){NXT.save({kiosk:patch});pushAccount();setRender();if(VIEW=='kiosk')kioskRepaint()}
+function setKioskMove(n,d){const l=kioskList(),i=l.indexOf(n),j=i+d;if(i<0||j<0||j>=l.length)return;[l[i],l[j]]=[l[j],l[i]];setKioskList({order:l})}
+function setKioskHide(n){const h=new Set(NXT.eff().kiosk.hide||[]);h.has(n)?h.delete(n):h.add(n);setKioskList({hide:[...h]})}
+function kioskMachines(k){kioskNames();if(!KN.names)return '<span class=mut>loading…</span>';
+ const l=kioskList(),hide=new Set(k.hide||[]);
+ return `<div class=kset>${l.map((n,i)=>`<div class="${hide.has(n)?'off':''}"><span class=mut>${i+1}</span><b>${esc(n)}</b>
+   <button type=button onclick="setKioskMove('${esc(n)}',-1)" ${i==0?'disabled':''} title="earlier on the wall">↑</button>
+   <button type=button onclick="setKioskMove('${esc(n)}',1)" ${i==l.length-1?'disabled':''} title="later on the wall">↓</button>
+   <button type=button class="${hide.has(n)?'':'on'}" onclick="setKioskHide('${esc(n)}')" title="show this machine on the wall, or leave it off">${hide.has(n)?'hidden':'shown'}</button></div>`).join('')}</div>
+  ${(k.order||[]).length||(k.hide||[]).length?`<button type=button class=act onclick="setKioskList({order:[],hide:[]})">back to the site's order, all shown</button>`:''}`}
 function kioskGroup(s){const k=s.kiosk||NXT.DEF.kiosk,
  row=(kk,lab,opts,hint)=>`<div class=setrow><label>${lab}</label><div class=seg>${opts.map(([v,l])=>`<button type=button class=\"${String(lvl(kk))==String(v)?'on':''}\" onclick=\"setKiosk('${kk}','${v}')\">${l}</button>`).join('')}</div><div class=hint>${hint}</div></div>`,
  /* alerts and backups: a page of their own, or not. An older saved 1 ("On") never drew anything: it reads as Off */
@@ -459,7 +473,8 @@ function kioskGroup(s){const k=s.kiosk||NXT.DEF.kiosk,
  ${row('rotation','Rotation',[['false','Off'],['true','On']],'Page through nodes → alerts → backups every 20 seconds. Only takes effect in a browser whose URL asks for it (?rotation=1): the wall never changes views on its own.')}
  ${row('dense','Dense header',[['false','Off'],['true','On']],'Five fleet numbers on the header line (adds LLMs serving); off keeps four with bigger type.')}
  ${row('cols','Grid columns',[['0','Auto'],['2','2'],['3','3'],['4','4'],['5','5']],'Force the node grid to a column count. Auto picks the most columns whose cards still fit the screen. Try 3 for taller cards on a wall with rows to spare.')}
- ${row('fit','Fit',[['shrink','Shrink'],['scroll','Scroll']],'Shrink: everything on one screen, the type gets small (the classic kiosk). Scroll: full-size type, the grid scrolls when it overflows.')}</div>`}
+ ${row('fit','Fit',[['shrink','Shrink'],['scroll','Scroll']],'Shrink: everything on one screen, the type gets small (the classic kiosk). Scroll: full-size type, the grid scrolls when it overflows.')}
+ <div class=setrow><label>Machines</label><div>${kioskMachines(k)}</div><div class=hint>The order of the tiles, first on the wall first, and which machines are left off it. With more machines than one screen holds, put the ones to see first and set Fit to Scroll: the rest are reached by scrolling. One wall can show its own set with <code>?nodes=name,name</code>.</div></div></div>`}
 function setCustom(k,v){NXT.save({theme:'custom',custom:{[k]:v}});clearTimeout(setCustom._p);setCustom._p=setTimeout(pushAccount,600);
  /* re-render only the cards/swatches when the pickers settle: keep the open picker */
  clearTimeout(setCustom._t);setCustom._t=setTimeout(setRender,400)}
@@ -540,10 +555,16 @@ const kioskCfg=()=>{
  if(q.get('rotation')!=null)k.rotation=q.get('rotation')!='0';
  if(q.get('dense')!=null)k.dense=q.get('dense')!='0';
  {const v=+q.get('cols');if(q.get('cols')!=null&&!isNaN(v)&&v>=1&&v<=8)k.cols=v}   /* grid columns: ?cols=3 */
+ if(q.get('nodes')){k.order=q.get('nodes').split(',').map(x=>x.trim()).filter(Boolean);k.hide=[];k.only=true}   /* this wall: these machines, in this order */
  if(q.has('page')){k.rotation=false;k.fit='shrink'}           /* a pinned view: one screen, that view */
  else if(has||k.rotation)k.fit='shrink';                     /* extra content must still fit: shrink */
  if(q.get('fit')=='scroll'||q.get('fit')=='shrink')k.fit=q.get('fit');   /* an explicit choice wins */
  return k};
+/* which machines get a tile, and in which order: the ones the setting names first, in its order, then the rest
+   as the site lists them, without the hidden ones. ?nodes=a,b shows only those. A name the site does not have
+   (a machine since removed) is skipped. */
+const kioskOrder=(all,k)=>{const first=(k.order||[]).filter(n=>all.includes(n)),hide=new Set(k.hide||[]);
+ return (k.only?first:first.concat(all.filter(n=>!first.includes(n)))).filter(n=>!hide.has(n))};
 /* the pages that exist, in order: nodes, then alerts and backups where their setting is Detail */
 const kioskKinds=()=>{const k=kioskCfg();return['nodes'].concat(k.alerts>1?['alerts']:[],k.backups>1?['backups']:[])};
 const kioskPages=()=>kioskKinds().length;
@@ -700,7 +721,7 @@ function kioskDraw(d,done){
  if(kind=='alerts')main=kioskAlerts(d.a||{});
  else if(kind=='backups'){extra=kioskBackupsCached().then(html=>{const el=document.getElementById('kdetail');if(el)el.innerHTML=html;kioskFit()});
   main='<div class=kdetail id=kdetail></div>'}
- else{const nodes=order.map(n=>kioskNode(n,H[n]||{})).join('');
+ else{const nodes=kioskOrder(order,k).map(n=>kioskNode(n,H[n]||{})).join('');
   main=`<div class=knodes>${nodes}</div>`}
  const out=`<div class="kiosk-wrap${k.fit=='scroll'?' kfit-scroll':''}" data-page="${pg}" data-pages="${pages}">${top}${main}</div>`;
  if(done)done();
@@ -1787,8 +1808,66 @@ function rMachines(d){
   <span><b>${F.backups_ok??'—'}</b>/${F.backups_total??'—'} backups on schedule</span>
   <span class="${F.alerts?'warn':''}"><b>${F.alerts}</b> alert${F.alerts==1?'':'s'}</span>
   <span><b>${(F.tps||0).toFixed(0)}</b> tok/s now</span>
-  <span><b>${F.repairs_24h??0}</b> self-repairs in 24 h</span><span class=hspacer></span><span class=mut>updated ${esc(agoS(d.ts))}</span></div>`;
- return `<div class=mx>${bar}<div class=mxgrid>${(d.machines||[]).map(mxCard).join('')}</div></div>`}
+  <span><b>${F.repairs_24h??0}</b> self-repairs in 24 h</span><span class=hspacer></span>
+  <button class=act onclick="amOpen()" title="add a machine to the site: the head logs in, looks at it and brings it in step by step">＋ add machine</button>
+  <button class=act onclick="amRun('linksScan',null,this)" title="ask the machines which of them are cabled to each other (Thunderbolt RDMA)">find links</button>
+  <span class=mut>updated ${esc(agoS(d.ts))}</span></div>`;
+ return `<div class=mx>${bar}${amBlock(d.enrol)}<div class=mxgrid>${(d.machines||[]).map(mxCard).join('')}</div></div>`}
+/* ── Add machine (noctyx enrol): an address and a login → what the head finds there → added to the site and
+   brought in step by step; each step's result stays on the page, and a stopped run goes on where it stopped.
+   Links (noctyx links): machines found cabled to each other are offered here, and a joined link is checked. ── */
+var AM={address:'',name:'',user:'',probe:null,busy:false,err:null,job:null,E:null};
+function amRefresh(){const p=PANELS.find(x=>x.id=='machines');if(p)p.api().then(d=>{p._data=d;repaint('machines',d)}).catch(()=>{})}
+async function amFollow(id,what){const j=AM.job={id,what,last:''};amRefresh();
+ for(;;){await new Promise(z=>setTimeout(z,1500));if(AM.job!==j)return;let s;try{s=await fetchJSON('/api/v1/job/'+id)}catch(e){continue}
+  j.last=((s.output||'').trim().split('\n').filter(Boolean).pop()||'').slice(0,160);j.done=s.done;j.rc=s.rc;amRefresh();if(s.done)return}}
+async function amRun(action,params,btn,what){if(btn)btn.disabled=true;const r=await act(action,params||undefined);
+ if(!r||r.error){if(btn)btn.disabled=false;if(r&&r.error)alert(r.error);return}amFollow(r.id,what||action)}
+function amJoin(a,b){const n=prompt(`A name for the link between ${a} and ${b} (a-z, 0-9, -):`,(a+'-'+b).slice(0,63));
+ if(n)amRun('linkJoin',{a,b,name:n.trim().toLowerCase()},null,'join '+n)}
+function amBlock(E){if(!E)return '';AM.E=E;
+ const I={ok:'✓',failed:'✗',running:'…',skipped:'–',pending:'·'};
+ const j=AM.job?`<div class=amjob><span class="tag ${AM.job.done?(AM.job.rc===0?'ok':'bad'):'warn'}">${AM.job.done?(AM.job.rc===0?'done':'failed'):'running'}</span> ${esc(AM.job.what)} <span class=mut>${esc(AM.job.last||'')}</span></div>`:'';
+ const pend=(E.pending||[]).map(h=>`<div class="mxc warn"><div class=mxh><span class="dot warn"></span><b>${esc(h.host)}</b><span class=mut>being added · ${esc(h.address)} · ${esc(h.os)}</span><span class=hspacer></span>
+   <button class=act onclick="amRun('hostEnrol',{host:'${esc(h.host)}'},this,'add ${esc(h.host)}')">run again</button>
+   <button class=act onclick="if(confirm('Take ${esc(h.host)} out of the site? What was installed on it stays.'))amRun('hostRemove',{host:'${esc(h.host)}'},this,'remove ${esc(h.host)}')">remove</button></div>
+   <div class=amsteps>${(h.steps||[]).map(s=>`<div class="amstep ${esc(s.state)}"><span>${I[s.state]||'·'}</span><span>${esc(s.title)}${s.detail?` <span class=mut>${esc(s.detail)}</span>`:''}</span></div>`).join('')||'<span class=mut>not started</span>'}</div></div>`).join('');
+ const L=E.links||{};
+ const lk=l=>`${l.ports.length} port${l.ports.length==1?'':'s'}${l.speed_gbit?' · '+l.speed_gbit+' Gb/s each':''}${l.rdma?' · RDMA on':' · <span class=warn>RDMA off</span>'}`;
+ const found=(L.found||[]).filter(l=>!l.joined).map(l=>`<div class="mxc warn"><div class=mxh><span class="dot warn"></span><b>${esc(l.members[0])} ⇄ ${esc(l.members[1])}</b><span class=mut>linked, not joined · ${esc(l.kind)}</span><span class=hspacer></span>
+   <button class=act onclick="amJoin('${esc(l.members[0])}','${esc(l.members[1])}')" title="record this link: Noctyx then checks its ports, speed and answers, and alerts when it degrades">join</button></div>
+   <div class=amsteps><div>${lk(l)}</div>${l.ports.map(p=>`<div class=mut>${esc(l.members[0])} ${esc(p.a_if)} ${esc(p.a_ip||'—')} ⇄ ${esc(l.members[1])} ${esc(p.b_if)} ${esc(p.b_ip||'—')}</div>`).join('')}</div></div>`).join('');
+ const joined=(L.joined||[]).map(l=>{const c=l.check,ok=!c||c.ok;return `<div class="mxc ${ok?'ok':'bad'}"><div class=mxh><span class="dot ${ok?'ok':'bad'}"></span><b>${esc(l.name)}</b><span class=mut>${esc(l.members.join(' ⇄ '))} · ${esc(l.kind)}</span><span class=hspacer></span>
+   <button class=act onclick="if(confirm('Forget the link ${esc(l.name)}? It is no longer checked.'))amRun('linkRemove',{name:'${esc(l.name)}'},this,'forget ${esc(l.name)}')">forget</button></div>
+   <div class=amsteps><div>${c?(c.ok?'<span class=ok>✓ as expected</span>':'<span class=bad>'+esc(c.why.join('; '))+'</span>')+` · ${c.ports} of ${esc((l.expect||{}).ports)} ports${c.speed_gbit?' · '+c.speed_gbit+' Gb/s':''} <span class=mut>checked ${esc(agoS(c.ts))}</span>`:'<span class=mut>not checked yet</span>'}</div>
+   ${Object.entries(l.addresses||{}).map(([h,a])=>`<div class=mut>${esc(h)}: ${esc(a.join(', '))}</div>`).join('')}</div></div>`}).join('');
+ return (j||pend||found||joined)?`${j}<div class=mxgrid style="margin-bottom:12px">${pend}${found}${joined}</div>`:''}
+function amOpen(){let e=$('amwrap');if(!e){e=document.createElement('div');e.id='amwrap';e.className='amwrap';e.onclick=ev=>{if(ev.target===e)amClose()};document.body.appendChild(e)}
+ AM.probe=null;AM.err=null;AM.busy=false;amPaint();setTimeout(()=>{const a=$('amaddr');if(a)a.focus()},30)}
+function amClose(){const e=$('amwrap');if(e)e.remove()}
+function amKeep(){for(const k of ['address','name','user']){const i=$('am'+k.slice(0,4));if(i)AM[k]=i.value.trim()}}
+function amPaint(){const e=$('amwrap');if(!e)return;const p=AM.probe,E=AM.E||{};
+ const facts=p&&p.login?`<div class=amfacts><span>system</span><span>${esc(p.os||'?')} · ${esc(p.arch||'?')}${p.model?' · '+esc(p.model):''}</span>
+   <span>hardware</span><span>${esc(p.cpu||'?')}${p.mem_gb?' · '+p.mem_gb+' GB':''}${p.gpu?' · '+esc(p.gpu):''}</span>
+   <span>it calls itself</span><span>${esc(p.hostname||'?')}</span>
+   <span>Noctyx will</span><span>${p.mac?'monitor it (metrics, alerts, what it serves). A Mac is not backed up: Time Machine does that.':'monitor it and back it up nightly, with its own repository.'}</span></div>`:'';
+ const block=p&&(p.blockers||[]).length?`<div class=bad>${p.blockers.map(esc).join('<br>')}</div>${p.fix?`<div class=amfix>${esc(p.fix)}</div>`:''}`:'';
+ e.innerHTML=`<div class=ambox><h3>Add a machine</h3>
+  <div class=mut>The head logs in over SSH and looks at the machine before anything is changed. The login needs passwordless sudo there. If the head's own key is not authorised yet but yours on the head is, adding the machine authorises it.</div>
+  <div class=amrow><label>address or name on the network<input id=amaddr value="${esc(AM.address)}" placeholder="192.0.2.10 or mac-2.local" onkeydown="if(event.key=='Enter')amProbe()"></label>
+   <label>login there<input id=amuser value="${esc(AM.user)}" placeholder="${esc(E.ssh_user||'')}" onkeydown="if(event.key=='Enter')amProbe()"></label></div>
+  ${AM.err?`<div class=bad>${esc(AM.err)}</div>`:''}${facts}${p&&p.note?`<div class=warn>${esc(p.note)}</div>`:''}${block}
+  ${p&&p.ok?`<div class=amrow><label>its name in Noctyx (a-z, 0-9, -)<input id=amname value="${esc(AM.name)}" onkeydown="if(event.key=='Enter')amAdd()"></label></div>`:''}
+  <div class=amrow style="justify-content:flex-end"><button class=act onclick="amClose()">cancel</button>
+   <button class=act onclick="amProbe()" ${AM.busy?'disabled':''}>${AM.busy?'looking…':p?'look again':'look at it'}</button>
+   ${p&&p.ok?'<button class=act onclick="amAdd()">add to the fleet</button>':''}</div></div>`}
+async function amProbe(){amKeep();if(!AM.address){AM.err='an address first';amPaint();return}AM.busy=true;AM.err=null;AM.probe=null;amPaint();
+ try{const r=await fetch('/api/v1/enrol/probe',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(localStorage.getItem(LS_TOK)||'')},body:JSON.stringify({address:AM.address,user:AM.user||null})});
+  const d=await r.json();if(d.error)AM.err=d.error;else{AM.probe=d;if(!AM.name)AM.name=(d.hostname||'').toLowerCase().replace(/[^a-z0-9-]/g,'-').replace(/^-+/,'')}}catch(x){AM.err=String(x)}
+ AM.busy=false;amPaint();const n=$('amname');if(n)n.focus()}
+async function amAdd(){amKeep();if((AM.E&&AM.E.names||[]).includes(AM.name)){AM.err=AM.name+' is already in the site';amPaint();return}
+ const r=await act('hostAdd',{name:AM.name,address:AM.address,user:AM.user||null});
+ if(!r||r.error){AM.err=(r&&r.error)||'not started';amPaint();return}const n=AM.name;AM.address=AM.name='';amClose();amFollow(r.id,'add '+n)}
 /* ── /heal: the self-repair loop (heal.py). What it found, each decision and why, every command it ran
    with its output: heal-log.jsonl, newest run first. ── */
 const SRF={host:'',check:'',all:false,q:'',open:new Set()};
