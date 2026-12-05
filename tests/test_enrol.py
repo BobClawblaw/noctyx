@@ -265,3 +265,11 @@ def test_the_mac_collector_install_makes_its_directory_first():
     sh = (enrol.pathlib.Path(enrol.__file__).parent / "metrics" / "install-mac-metrics.sh").read_text()
     assert "sudo -n mkdir -p /usr/local/bin && sudo -n install -m 0755 /tmp/nx-mac-textfile.sh /usr/local/bin/" in sh
 
+
+def test_the_mac_exporter_runs_as_a_system_service_where_nobody_is_logged_in():
+    sh = (enrol.pathlib.Path(enrol.__file__).parent / "metrics" / "install-mac-metrics.sh").read_text()
+    assert 'launchctl print gui/\\$(id -u) >/dev/null 2>&1"; then' in sh              # a desktop session: the user's agent
+    daemon = sh[sh.index("no desktop session on this Mac"):]
+    assert "<key>UserName</key><string>$USER</string>" in daemon and "launchctl bootstrap system /Library/LaunchDaemons/$L.plist" in daemon
+    assert "rm -f ~/Library/LaunchAgents/$L.plist" in daemon                         # never both: they would fight for the port
+

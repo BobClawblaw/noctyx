@@ -59,18 +59,28 @@ printf 'tls_server_config:\n  cert_file: %s/node_exporter.crt\n  key_file: %s/no
 --web.config.file=$ETC/web.yml --collector.textfile.directory=$TF
 A"
 "${E[@]}" "$BREW services stop node_exporter >/dev/null 2>&1; true"
-# brew's plist ignores args: write our own LaunchAgent
-"${E[@]}" "mkdir -p ~/Library/LaunchAgents && cat > ~/Library/LaunchAgents/@LAUNCHD_PREFIX@.node_exporter.plist <<P
-<?xml version=\"1.0\" encoding=\"UTF-8\"?>
-<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
-<plist version=\"1.0\"><dict>
- <key>Label</key><string>@LAUNCHD_PREFIX@.node_exporter</string>
+# brew's plist ignores args: write our own. In a desktop session it is the user's LaunchAgent. A Mac nobody is
+# logged in at (a headless one in a rack) has no such session: there it is a system LaunchDaemon that runs as the
+# same user and starts at boot. A Mac that has the daemon keeps it.
+L=@LAUNCHD_PREFIX@.node_exporter
+ne_plist() { cat <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+ <key>Label</key><string>$L</string>
  <key>ProgramArguments</key><array><string>$PREFIX/bin/node_exporter</string><string>--web.config.file=$ETC/web.yml</string><string>--collector.textfile.directory=$TF</string></array>
- <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+ <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>$1
  <key>StandardErrorPath</key><string>$PREFIX/var/log/node_exporter.log</string>
 </dict></plist>
 P
-launchctl bootout gui/\$(id -u) ~/Library/LaunchAgents/@LAUNCHD_PREFIX@.node_exporter.plist 2>/dev/null; launchctl bootstrap gui/\$(id -u) ~/Library/LaunchAgents/@LAUNCHD_PREFIX@.node_exporter.plist"
+}
+if "${E[@]}" "[ ! -f /Library/LaunchDaemons/$L.plist ] && launchctl print gui/\$(id -u) >/dev/null 2>&1"; then
+  ne_plist "" | "${E[@]}" "mkdir -p ~/Library/LaunchAgents && cat > ~/Library/LaunchAgents/$L.plist && { launchctl bootout gui/\$(id -u) ~/Library/LaunchAgents/$L.plist 2>/dev/null; launchctl bootstrap gui/\$(id -u) ~/Library/LaunchAgents/$L.plist; }"
+else
+  echo "   no desktop session on this Mac: node_exporter runs as a system service (as $USER) and starts at boot"
+  ne_plist "
+ <key>UserName</key><string>$USER</string>" | "${E[@]}" "cat > /tmp/$L.plist && rm -f ~/Library/LaunchAgents/$L.plist && sudo -n install -o root -g wheel -m 0644 /tmp/$L.plist /Library/LaunchDaemons/$L.plist && rm -f /tmp/$L.plist && { sudo -n launchctl bootout system/$L 2>/dev/null; sudo -n launchctl bootstrap system /Library/LaunchDaemons/$L.plist; }"
+fi
 # powermetrics collector: root LaunchDaemon every 15 s. Named <prefix>-mac-textfile, not the textfile unit's name, which
 # a Mac that is itself a Noctyx head uses for its own collector (one Mac can be a node of one site and a head of another)
 put 0755 "$HERE/mac-textfile.sh" "/tmp/nx-mac-textfile.sh"
