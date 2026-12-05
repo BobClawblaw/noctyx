@@ -292,3 +292,19 @@ def test_the_kiosk_takes_an_order_and_a_hidden_list_of_machine_names():
     assert run({"order": ["d"], "hide": ["b", "d"]}) == ["a", "c"]
     assert run({"order": ["d", "b"], "only": True}) == ["d", "b"]                 # ?nodes=d,b
 
+
+def test_a_dragged_kiosk_tile_lands_before_or_after_the_one_it_is_dropped_on():
+    import shutil
+    from noctyx import orchestrator as o
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    js = (pathlib.Path(o.__file__).parent / "assets" / "console.js").read_text()
+    fn = next(l for l in js.splitlines() if l.startswith("function kioskMoved("))
+    run = lambda *a: json.loads(subprocess.run(["node", "-e", fn + f";console.log(JSON.stringify(kioskMoved(['a','b','c','d'],{','.join(map(json.dumps, a))})))"],
+                                               capture_output=True, text=True, check=True).stdout)
+    assert run("d", "b", 0) == ["a", "d", "b", "c"] and run("d", "b", 1) == ["a", "b", "d", "c"]
+    assert run("a", "d", 1) == ["b", "c", "d", "a"] and run("a", "b", 0) == ["a", "b", "c", "d"]
+    assert run("b", "b", 1) == ["a", "b", "c", "d"] and run("b", "gone", 0) == ["a", "b", "c", "d"]
+    assert 'class=kgrip draggable=true' in js and "if(id=='kiosk'&&KDRAG.n)return;" in js       # a grip per tile; the wall holds still
+    assert o.validate_console({"kiosk": {"order": run("d", "b", 0)}})[1] == []                  # what a drop saves, the site accepts
+

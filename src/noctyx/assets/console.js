@@ -565,6 +565,25 @@ const kioskCfg=()=>{
    (a machine since removed) is skipped. */
 const kioskOrder=(all,k)=>{const first=(k.order||[]).filter(n=>all.includes(n)),hide=new Set(k.hide||[]);
  return (k.only?first:first.concat(all.filter(n=>!first.includes(n)))).filter(n=>!hide.has(n))};
+/* Drag a tile by its grip (⠿, beside the name, shown under the pointer) to another tile: it takes that place
+   and the order is saved like the Machines list in settings (this browser, or the account; "save as site
+   default" there makes it every wall's). Listeners sit on the document: the tiles are redrawn every 10 s.
+   Not on a wall pinned with ?nodes=, whose order is its URL. */
+var KDRAG={n:null};
+const kioskDropSide=(t,e)=>{const r=t.getBoundingClientRect();return e.clientX>r.left+r.width/2?1:0};
+function kioskDragClear(){document.querySelectorAll('.knode.kdrag,.knode.kdrop0,.knode.kdrop1').forEach(x=>x.classList.remove('kdrag','kdrop0','kdrop1'))}
+function kioskMoved(list,n,target,after){const l=list.filter(x=>x!=n),i=l.indexOf(target);if(i<0||n==target)return list;l.splice(i+(after?1:0),0,n);return l}
+if(VIEW=='kiosk'){
+ document.addEventListener('dragstart',e=>{const g=e.target.closest&&e.target.closest('.kgrip'),t=g&&g.closest('.knode');if(!t||kioskCfg().only){if(g)e.preventDefault();return}
+  KDRAG.n=t.dataset.n;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',KDRAG.n);
+  try{e.dataTransfer.setDragImage(t,20,20)}catch(x){}setTimeout(()=>t.classList.add('kdrag'),0)});
+ document.addEventListener('dragover',e=>{if(!KDRAG.n)return;const t=e.target.closest&&e.target.closest('.knode');if(!t)return;e.preventDefault();e.dataTransfer.dropEffect='move';
+  const side=kioskDropSide(t,e);if(t.dataset.n==KDRAG.n||t.classList.contains('kdrop'+side))return;
+  document.querySelectorAll('.knode.kdrop0,.knode.kdrop1').forEach(x=>x.classList.remove('kdrop0','kdrop1'));t.classList.add('kdrop'+side)});
+ document.addEventListener('drop',e=>{if(!KDRAG.n)return;const t=e.target.closest&&e.target.closest('.knode');e.preventDefault();const n=KDRAG.n;KDRAG.n=null;kioskDragClear();
+  if(!t||t.dataset.n==n)return;const p=PANELS.find(x=>x.id=='kiosk'),M=((p&&p._data)||{}).m||{},all=M.order||Object.keys(M.hosts||{});
+  NXT.save({kiosk:{order:kioskMoved(kioskOrder(all,kioskCfg()),n,t.dataset.n,kioskDropSide(t,e))}});pushAccount();kioskRepaint()});
+ document.addEventListener('dragend',()=>{if(KDRAG.n){KDRAG.n=null;kioskDragClear();kioskRepaint()}})}
 /* the pages that exist, in order: nodes, then alerts and backups where their setting is Detail */
 const kioskKinds=()=>{const k=kioskCfg();return['nodes'].concat(k.alerts>1?['alerts']:[],k.backups>1?['backups']:[])};
 const kioskPages=()=>kioskKinds().length;
@@ -678,7 +697,7 @@ function kioskNode(n,h){const srvs=((h.llm||{}).servers||[]).filter(s=>s.model||
  const dk=(h.disks||[]).map(d=>{const p=d.size?100*(1-(d.avail||0)/d.size):null;
   return `<span title="${esc(d.mount)}">${esc(d.mount.replace(/^\/Volumes\//,''))}</span>${bar(p,false,'disk')}<b class="${p>90?'bad':p>75?'warn':''}">${fmtBytes(d.avail)}<small> free</small></b>`}).join('');
  const disks=dk?`<div class=kdisks data-k=disk>${dk}</div>`:'';
- return `<div class="knode ${up?'':'down'}"><div class=kh><span class="dot ${up?'ok':'bad'}"></span><b>${esc(n)}</b><span class=kmodels>${modelPills(h.llm)}</span></div>
+ return `<div class="knode ${up?'':'down'}" data-n="${esc(n)}"><div class=kh><span class="dot ${up?'ok':'bad'}"></span><b>${esc(n)}</b><span class=kgrip draggable=true title="drag to move this machine on the wall">⠿</span><span class=kmodels>${modelPills(h.llm)}</span></div>
   <div class=kgrid><span>GPU</span><b>${h.gpu_util!=null?Math.round(h.gpu_util)+'%':'—'}</b><span>GPU temp</span>${t(h.gpu_temp,85)}
    <span>power</span><b>${h.gpu_power!=null?Math.round(h.gpu_power)+' W':'—'}</b><span>CPU temp</span>${t(h.sys_temp,90)}
    <span>CPU</span><b>${h.cpu!=null?Math.round(h.cpu)+'%':'—'}</b><span>memory</span><b>${mem!=null?mem+'%':'—'}</b>
@@ -985,6 +1004,7 @@ function morphKids(a,b){const ac=a.childNodes,bc=Array.from(b.childNodes);
   morph(x,y)}
  while(ac.length>bc.length)a.removeChild(a.lastChild)}
 function repaint(id,data){const p=PANELS.find(x=>x.id==id),b=$('b-'+id);if(!b||!p)return;
+ if(id=='kiosk'&&KDRAG.n)return;                    /* a tile is being dragged: the wall holds still under it */
   /* the kiosk's fit lives in inline styles on the rendered tree, and morph() clears style
      attributes the fresh markup doesn't carry — snapshot them and put them back. But not
      across a page switch (rotation): the old page's column/row fit must not squash the new one. */

@@ -177,6 +177,10 @@ html.kiosk-1{--kf-h:.78} html.kiosk-2{--kf-h:.62}
 .mpill.tp{background:none;border-style:dashed;border-color:color-mix(in srgb,var(--mc) 45%,transparent);color:color-mix(in srgb,var(--mc) 75%,var(--fg-dim))}
 .mpill.down{--mc:var(--bad)}
 .mpill+.mpill{margin-left:.4em}
+/* the grip a tile is dragged by: there under the pointer, faint on a touch screen, never on a wall nobody points at */
+.kgrip{cursor:grab;opacity:0;color:var(--fg-dim);font:400 calc(16px*var(--kf-h,1)) var(--sans);user-select:none;padding:0 calc(4px*var(--kf-h,1));transition:opacity .15s}
+.knode:hover .kgrip{opacity:.75} .kgrip:active{cursor:grabbing} @media (hover:none){.kgrip{opacity:.3}}
+.knode.kdrag{opacity:.35} .knode.kdrop0{box-shadow:inset 4px 0 0 var(--accent)} .knode.kdrop1{box-shadow:inset -4px 0 0 var(--accent)}
 .kh{flex-wrap:wrap} .kmodels{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:calc(5px*var(--kf-h,1));margin-left:auto;min-width:min(100%,11em);flex:0 1 auto}
 .kmodels .mpill{font-size:calc(15px*var(--kf-h,1));margin:0}
 .kh>b{flex:0 0 auto} .kmodels+.kload{margin-left:0;flex:0 0 auto}

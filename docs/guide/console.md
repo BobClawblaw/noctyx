@@ -361,6 +361,12 @@ machine earlier or later with ↑ and ↓ and switches it between *shown* and *h
   grid then scrolls through the rest. With `shrink`, every shown machine is on the one screen, smaller.
 - A name the site no longer has is ignored.
 
+On the wall itself, a tile can be dragged to another place by its grip (⠿ beside the machine's name, which
+appears under the pointer): drop it on a tile's left half to go before that machine, on its right half to go
+after. The wall holds still while a tile is dragged. The new order is saved the way the list in settings saves
+it, for this browser or your account; *save as site default* in settings › **Kiosk** makes it every wall's. A
+wall whose URL names its machines (`?nodes=`) keeps that order and has no grips to drag.
+
 Any wall browser can choose its view in the URL without touching settings:
 
 - `?nodes=gpu-01,gpu-02` shows only those machines, in that order, on this wall.
