@@ -100,6 +100,7 @@ def test_the_scheduler_leaves_a_machine_alone_while_it_is_being_added(site, monk
 def test_enrol_runs_the_steps_in_order_stops_at_a_failure_and_goes_on_from_there(site, monkeypatch):
     monkeypatch.setattr(enrol, "probe", lambda c, a, u=None: MAC | {"ssh_user": u})
     monkeypatch.setattr(enrol, "detect", lambda c, save=True: [])
+    monkeypatch.setattr(enrol, "_step_address", lambda c, h: (0, "192.0.2.77"))      # a named machine: its address first
     enrol.host_add(o.cfg(), "mac-1", "mac-1.local", "me")
     ran, fail = [], {"metrics"}
     monkeypatch.setattr(enrol, "_call", lambda argv: (ran.append(argv[3:]), int(argv[3] == "tool" and "metrics" in fail))[1])
@@ -107,7 +108,7 @@ def test_enrol_runs_the_steps_in_order_stops_at_a_failure_and_goes_on_from_there
     assert enrol.enrol("mac-1", said.append) == 1
     assert ran == [["tool", "install-mac-metrics", "mac-1"]]
     st = enrol.state("mac-1")
-    assert [(s["id"], s["state"]) for s in st["steps"]] == [("login", "ok"), ("metrics", "failed"), ("inventory", "pending"),
+    assert [(s["id"], s["state"]) for s in st["steps"]] == [("login", "ok"), ("address", "ok"), ("metrics", "failed"), ("inventory", "pending"),
                                                            ("links", "pending"), ("enable", "pending")]
     assert o.cfg()["hosts"][-1]["enrolling"] is True and enrol.pending(o.cfg())[0]["host"] == "mac-1"
     fail.clear()
@@ -116,9 +117,9 @@ def test_enrol_runs_the_steps_in_order_stops_at_a_failure_and_goes_on_from_there
     assert enrol.enrol("mac-1", said.append) == 0             # the inventory failing does not hold a machine back
     assert ran[1:] == [["tool", "install-mac-metrics", "mac-1"], ["versions", "--host", "mac-1"]]
     st = enrol.state("mac-1")
-    assert st["done"] and [s["state"] for s in st["steps"]] == ["ok", "ok", "skipped", "ok", "ok"]
+    assert st["done"] and [s["state"] for s in st["steps"]] == ["ok", "ok", "ok", "skipped", "ok", "ok"]
     assert "enrolling" not in o.cfg()["hosts"][-1] and enrol.pending(o.cfg()) == []
-    assert [s[0] for s in enrol.steps_for(o.cfg(), {"name": "n"})] == ["login", "repository", "agent", "metrics", "path",
+    assert [s[0] for s in enrol.steps_for(o.cfg(), {"name": "n", "address": "192.0.2.40"})] == ["login", "repository", "agent", "metrics", "path",
                                                                       "inventory", "links", "enable"]
 
 

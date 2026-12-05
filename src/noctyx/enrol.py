@@ -345,14 +345,17 @@ def _call(argv):
 def steps_for(c, h):
     """[(id, title, argv or callable)] in the order a new machine needs them."""
     n = h["name"]
+    # a machine known by name (DHCP, several interfaces): its wired address is found and kept first, since the
+    # exporter's certificate and the scrape target are made for that address
+    named = [] if o._IPV4.match(h.get("address") or "") else [("address", "Its wired address, kept for ssh and scrapes", _step_address)]
     if h.get("os") == "macos":
-        return [("login", "The head logs in and has sudo", _step_login),
+        return [("login", "The head logs in and has sudo", _step_login), *named,
                 ("metrics", "Exporter and GPU collector (Homebrew), certificate, Prometheus target",
                  _cli("tool", "install-mac-metrics", n)),
                 ("inventory", "What is installed, against the site's pins", _cli("versions", "--host", n)),
                 ("links", "Links to other machines", _step_links),
                 ("enable", "In the fleet", _step_enable)]
-    return [("login", "The head logs in and has sudo", _step_login),
+    return [("login", "The head logs in and has sudo", _step_login), *named,
             ("repository", "Repository, its key and its endpoint login", _step_repo),
             ("agent", "Backup agent, restic, CA, credentials, profiles", _cli("install-agent", "--host", n)),
             ("metrics", "Exporter, certificate, Prometheus target", _cli("tool", "install-node-metrics", "--host", n)),
@@ -368,6 +371,14 @@ OPTIONAL = {"inventory", "links", "path"}          # a failure is shown and the 
 def _step_login(c, h):
     p = probe(c, o.addr(h) or h["address"], h.get("ssh_user"))
     return (0 if p["ok"] else 1), (p["why"] or f"{p['os']}, {p['arch']}, {p.get('mem_gb')} GB")
+
+
+def _step_address(c, h):
+    rc = _call([sys.executable, "-m", "noctyx.metrics.llm_discover"])
+    ip = o.addr(h)
+    if not ip or not o._IPV4.match(ip):
+        return 1, f"{h['address']} did not give a wired address (llm-discover exit {rc}): is its Ethernet connected?"
+    return 0, ip
 
 
 def _step_repo(c, h):
