@@ -35,12 +35,23 @@ from .agent import Bad, USER, _address, _name
 P = o.P
 ENROL_DIR = o.STATE_DIR / "enrol"
 LINKS_FILE = o.STATE_DIR / "links.json"
-LINKS_PROM = pathlib.Path(P["textfile_dir"]) / "noctyx-links.prom"
+LINKS_PROM = None                  # tests set it; otherwise links_prom() finds the directory the head's exporter reads
 KIND_TB = "thunderbolt-rdma"
 
 
 def _now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def links_prom():
+    """Where the link metrics go: the textfile directory the head's exporter reads. That is the site's
+    textfile_dir on a head Noctyx set up, and the node collector's directory on a head whose exporter was there
+    before; the one that holds the collector's own file is the one being read."""
+    if LINKS_PROM:
+        return LINKS_PROM
+    dirs = [pathlib.Path(P["textfile_dir"]), pathlib.Path("/var/lib/prometheus/node-exporter")]
+    d = next((d for d in dirs if (d / P["textfile_name"]).exists()), None) or next((d for d in dirs if d.is_dir()), dirs[0])
+    return d / f"{P['metric_prefix']}-links.prom"
 
 
 def _user(v, c):
@@ -631,8 +642,9 @@ def check(c):
     """Look at every joined link again and say what is wrong with it. Writes the metrics the alert reads.
     -> {name: {ok, why: [...], ports, speed_gbit}}"""
     joined = c.get("links") or {}
+    prom = links_prom()
     if not joined:
-        LINKS_PROM.unlink(missing_ok=True)
+        prom.unlink(missing_ok=True)
         return {}
     found = {tuple(sorted(l["members"])): l for l in detect(c)}
     try:
@@ -677,11 +689,11 @@ def check(c):
         if r["speed_gbit"]:
             lines.append(f"{pre}_link_speed_gbit{{{lab}}} {r['speed_gbit']:g}")
     try:
-        LINKS_PROM.parent.mkdir(parents=True, exist_ok=True)
-        tmp = LINKS_PROM.with_suffix(".tmp")
+        prom.parent.mkdir(parents=True, exist_ok=True)
+        tmp = prom.with_suffix(".tmp")
         tmp.write_text("\n".join(lines) + "\n")
         os.chmod(tmp, 0o644)
-        os.replace(tmp, LINKS_PROM)
+        os.replace(tmp, prom)
         seen = json.loads(LINKS_FILE.read_text())
         seen["checks"] = res
         LINKS_FILE.write_text(json.dumps(seen, indent=1))

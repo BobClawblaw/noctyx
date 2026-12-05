@@ -273,3 +273,15 @@ def test_the_mac_exporter_runs_as_a_system_service_where_nobody_is_logged_in():
     assert "<key>UserName</key><string>$USER</string>" in daemon and "launchctl bootstrap system /Library/LaunchDaemons/$L.plist" in daemon
     assert "rm -f ~/Library/LaunchAgents/$L.plist" in daemon                         # never both: they would fight for the port
 
+
+def test_link_metrics_go_where_the_heads_exporter_reads(tmp_path, monkeypatch):
+    own, node = tmp_path / "own", tmp_path / "node"
+    monkeypatch.setattr(enrol, "LINKS_PROM", None)
+    monkeypatch.setitem(enrol.P, "textfile_dir", str(own))
+    real = enrol.pathlib.Path
+    monkeypatch.setattr(enrol.pathlib, "Path", lambda p: node if str(p) == "/var/lib/prometheus/node-exporter" else real(p))
+    assert enrol.links_prom() == own / "noctyx-links.prom"            # neither exists: the site's own
+    own.mkdir(), node.mkdir()
+    (node / enrol.P["textfile_name"]).write_text("")                  # the collector writes here: this one is read
+    assert enrol.links_prom() == node / "noctyx-links.prom"
+
