@@ -177,6 +177,12 @@ every tick (`noctyx links --check`): RDMA enabled on both, every port active, th
 across each cable. Its card says what is wrong, and the alert `MachineLinkDegraded` fires after ten minutes of
 it. **forget** stops the checks.
 
+**make it a slot** (`noctyx link-slot --link L --slot S --port P`) makes the two machines of a joined link one
+[model slot](recipes.md#slots): the first is the head, the other the worker, on the port the head serves on. On
+Macs the slot is [watch-only](recipes.md#watch-only-slots): Noctyx shows what the pair serves, records it with
+`recipe-adopt` and says when it changes, and never starts or stops it. A link a slot is made from cannot be
+forgotten, and neither machine can be removed, until the slot is taken out.
+
 ## Machine (`/machine?host=…`)
 
 One machine, everything at once, with what you can do about it. To walk the fleet, use **‹ ›**, the arrow keys

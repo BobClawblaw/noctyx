@@ -285,3 +285,28 @@ def test_link_metrics_go_where_the_heads_exporter_reads(tmp_path, monkeypatch):
     (node / enrol.P["textfile_name"]).write_text("")                  # the collector writes here: this one is read
     assert enrol.links_prom() == node / "noctyx-links.prom"
 
+
+def test_a_joined_link_becomes_one_slot_watch_only_on_macs(site, monkeypatch):
+    _macs(site, monkeypatch, {"m1": A, "m2": B})
+    enrol.link_join(o.cfg(), "m1", "m2", "studio-pair")
+    for args, why in ((("nope", "s", 8888), "no link named"), (("studio-pair", "s", 0), "port"), (("studio-pair", "s", "8888"), "port"),
+                      (("studio-pair", "S S", 8888), "short name"), (("studio-pair", "s", 8888, "gpu-01"), "not one of")):
+        with pytest.raises(Bad, match=why):
+            enrol.link_slot(o.cfg(), *args)
+    rec = enrol.link_slot(o.cfg(), "studio-pair", "studio", 8888, "m2")
+    assert rec == {"head": "m2", "worker": "m1", "port": 8888, "link": "studio-pair", "deploy": False}
+    assert o.cfg()["recipes"]["slots"]["studio"] == rec and enrol.links_view(o.cfg())["joined"][0]["slot"] == "studio"
+    with pytest.raises(Bad, match="already uses one of these machines"):
+        enrol.link_slot(o.cfg(), "studio-pair", "again", 9000)
+    with pytest.raises(Bad, match="slot studio is made from this link"):
+        enrol.link_remove(o.cfg(), "studio-pair")
+    with pytest.raises(Bad, match="serves in slot studio"):
+        enrol.host_remove(o.cfg(), "m1")
+    from noctyx import console as ui
+    monkeypatch.setattr(ui.CM, "cfg", o.cfg)
+    assert ui.valid_params("linkSlot", {"link": "studio-pair", "slot": "s2", "port": 9000, "head": "m1"})
+    for bad in ({"link": "x", "slot": "s2", "port": 9000}, {"link": "studio-pair", "slot": "s2", "port": "9000"},
+                {"link": "studio-pair", "slot": "s2", "port": 9000, "head": "gpu-01"}, {"link": "studio-pair", "slot": "--x", "port": 9000}):
+        assert not ui.valid_params("linkSlot", bad)
+    assert "linkSlot" in ui.ADMIN_ACTIONS
+

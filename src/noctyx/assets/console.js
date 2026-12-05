@@ -1825,6 +1825,9 @@ async function amRun(action,params,btn,what){if(btn)btn.disabled=true;const r=aw
  if(!r||r.error){if(btn)btn.disabled=false;if(r&&r.error)alert(r.error);return}amFollow(r.id,what||action)}
 function amJoin(a,b){const n=prompt(`A name for the link between ${a} and ${b} (a-z, 0-9, -):`,(a+'-'+b).slice(0,63));
  if(n)amRun('linkJoin',{a,b,name:n.trim().toLowerCase()},null,'join '+n)}
+function amSlot(link,head){const n=prompt(`A name for the model slot made of the link ${link} (a-z, 0-9, -):`,link);if(!n)return;
+ const p=parseInt(prompt(`The port ${head} serves the model on:`,'8888'),10);if(!(p>0&&p<65536)){alert('a port number, 1 to 65535');return}
+ amRun('linkSlot',{link,slot:n.trim().toLowerCase(),port:p,head},null,'slot '+n)}
 function amBlock(E){if(!E)return '';AM.E=E;
  const I={ok:'✓',failed:'✗',running:'…',skipped:'–',pending:'·'};
  const j=AM.job?`<div class=amjob><span class="tag ${AM.job.done?(AM.job.rc===0?'ok':'bad'):'warn'}">${AM.job.done?(AM.job.rc===0?'done':'failed'):'running'}</span> ${esc(AM.job.what)} <span class=mut>${esc(AM.job.last||'')}</span></div>`:'';
@@ -1838,6 +1841,7 @@ function amBlock(E){if(!E)return '';AM.E=E;
    <button class=act onclick="amJoin('${esc(l.members[0])}','${esc(l.members[1])}')" title="record this link: Noctyx then checks its ports, speed and answers, and alerts when it degrades">join</button></div>
    <div class=amsteps><div>${lk(l)}</div>${l.ports.map(p=>`<div class=mut>${esc(l.members[0])} ${esc(p.a_if)} ${esc(p.a_ip||'—')} ⇄ ${esc(l.members[1])} ${esc(p.b_if)} ${esc(p.b_ip||'—')}</div>`).join('')}</div></div>`).join('');
  const joined=(L.joined||[]).map(l=>{const c=l.check,ok=!c||c.ok;return `<div class="mxc ${ok?'ok':'bad'}"><div class=mxh><span class="dot ${ok?'ok':'bad'}"></span><b>${esc(l.name)}</b><span class=mut>${esc(l.members.join(' ⇄ '))} · ${esc(l.kind)}</span><span class=hspacer></span>
+   ${l.slot?`<span class="tag ok" title="these two machines are one model slot">slot ${esc(l.slot)}</span>`:`<button class=act onclick="amSlot('${esc(l.name)}','${esc(l.members[0])}')" title="make the two machines one model slot: what they serve together is shown, recorded and watched">make it a slot</button>`}
    <button class=act onclick="if(confirm('Forget the link ${esc(l.name)}? It is no longer checked.'))amRun('linkRemove',{name:'${esc(l.name)}'},this,'forget ${esc(l.name)}')">forget</button></div>
    <div class=amsteps><div>${c?(c.ok?'<span class=ok>✓ as expected</span>':'<span class=bad>'+esc(c.why.join('; '))+'</span>')+` · ${c.ports} of ${esc((l.expect||{}).ports)} ports${c.speed_gbit?' · '+c.speed_gbit+' Gb/s':''} <span class=mut>checked ${esc(agoS(c.ts))}</span>`:'<span class=mut>not checked yet</span>'}</div>
    ${Object.entries(l.addresses||{}).map(([h,a])=>`<div class=mut>${esc(h)}: ${esc(a.join(', '))}</div>`).join('')}</div></div>`}).join('');

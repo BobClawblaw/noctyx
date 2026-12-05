@@ -200,6 +200,8 @@ ACTIONS = {
     "linksScan":  lambda: [ORCH, "links"],
     "linkJoin":   lambda p: [ORCH, "link-join", "--a", p["a"], "--b", p["b"], "--name", p["name"]],
     "linkRemove": lambda p: [ORCH, "link-remove", "--name", p["name"]],
+    "linkSlot":   lambda p: [ORCH, "link-slot", "--link", p["link"], "--slot", p["slot"], "--port", str(int(p["port"]))]
+                            + (["--head", p["head"]] if p.get("head") else []),
     "setSchedule": lambda p: [ORCH, "schedule-set", "--profile", p["profile"]]
                              + (["--host", p["host"]] if p.get("host") else [])
                              + ({"disable": ["--disable"], "reset": ["--reset"]}.get(p.get("mode"))
@@ -217,7 +219,7 @@ HOST_REQUIRED = {"backupHost", "verifyHost", "reboot", "rebootFinish"}
 RECIPE_ACTIONS = {"recipeDeploy", "recipeStop", "recipeStart", "recipeRollback", "recipeCatalog",
                   "recipeDraft", "recipeDraftDiscard", "recipeDraftApprove"}
 PARAM_ACTIONS = HOST_REQUIRED | RECIPE_ACTIONS | {"upgradeComponent", "upgradeEverywhere", "skipRelease", "pinRelease", "setAssistant", "setAlerting", "copyTarget", "setHeal", "revertChange", "takeCheckpoint", "setCheckpoints", "configRestore", "setConsoleDefaults", "setSchedule", "restore", "hygieneFix", "setPolicy", "dumpsNow",
-                                             "hostAdd", "hostEnrol", "hostRemove", "linkJoin", "linkRemove"}
+                                             "hostAdd", "hostEnrol", "hostRemove", "linkJoin", "linkRemove", "linkSlot"}
 # Only these wait for the one-long-job slot; everything else (status, schedule
 # edits, probes) runs at once instead of queueing silently behind a 3-hour seed.
 LONG_ACTIONS = {"backup", "verify", "copy", "copyTarget", "prune", "backupHost", "verifyHost", "restore", "hygieneFix", "upgradeComponent",
@@ -376,7 +378,7 @@ ADMIN_ACTIONS = {"setPolicy", "setSchedule", "setAssistant", "setAlerting", "app
                  "setConsoleDefaults", "recipeCatalog", "recipeDraftApprove", "upgradeComponent", "pinRelease",
                  "upgradeEverywhere",
                  "reboot", "rebootFinish", "nasRest", "policyApply",
-                 "hostAdd", "hostEnrol", "hostRemove", "linkJoin", "linkRemove"}
+                 "hostAdd", "hostEnrol", "hostRemove", "linkJoin", "linkRemove", "linkSlot"}
 NEED_RANK = {"view": 0, "operate": 1, "admin": 2}
 _LOGIN_FAILS = None          # ip -> [failures, locked_until]; kept on disk so a restart does not reset it
 _LOGIN_LOCK = threading.Lock()
@@ -430,7 +432,7 @@ def token() -> str:
 
 
 def valid_params(name: str, p: dict) -> bool:
-    if name in ("hostAdd", "linkJoin", "linkRemove", "hostEnrol", "hostRemove"):
+    if name in ("hostAdd", "linkJoin", "linkRemove", "hostEnrol", "hostRemove", "linkSlot"):
         from noctyx import agent as AG
         c = CM.cfg()
         names = {h["name"] for h in c["hosts"] if h.get("enabled", True) is not False}
@@ -442,6 +444,10 @@ def valid_params(name: str, p: dict) -> bool:
             return p.get("user") in (None, "") or bool(AG.USER.match(str(p["user"])))
         if name in ("hostEnrol", "hostRemove"):      # checked against the file: the host may be minutes old
             return p.get("host") in names
+        if name == "linkSlot":
+            l = (c.get("links") or {}).get(p.get("link"))
+            return (bool(l) and bool(AG.NAME.match(str(p.get("slot") or ""))) and type(p.get("port")) is int
+                    and 1 <= p["port"] <= 65535 and p.get("head") in (None, *l["members"]))
         if name == "linkJoin":
             return p.get("a") in names and p.get("b") in names and p["a"] != p["b"] and bool(AG.NAME.match(str(p.get("name") or "")))
         return p.get("name") in (c.get("links") or {})

@@ -7,6 +7,7 @@
   noctyx links [--check]                       machines linked to each other (Thunderbolt RDMA between Macs)
   noctyx link-join --a N --b M --name L        record a found link: it is then checked and alerted on
   noctyx link-remove --name L
+  noctyx link-slot --link L --slot S --port P [--head N]   the linked pair as one model slot (watch-only)
 
 A machine is written to the site config with `"enrolling": true` first. The scheduler leaves such a host
 alone, so a half-added machine is not a failed backup; the last step takes the mark away. Every step is one
@@ -601,9 +602,11 @@ def links_view(c):
         seen = json.loads(LINKS_FILE.read_text())
     except (OSError, ValueError):
         seen = {"ts": None, "found": [], "unreachable": {}}
+    slot_of = {v.get("link"): n for n, v in ((c.get("recipes") or {}).get("slots") or {}).items() if v.get("link")}
     return {"scanned": seen.get("ts"), "unreachable": seen.get("unreachable") or {},
             "found": [l | {"joined": _joined_name(c, l["members"])} for l in seen.get("found", [])],
-            "joined": [{"name": n, **v, "check": (seen.get("checks") or {}).get(n)} for n, v in (c.get("links") or {}).items()]}
+            "joined": [{"name": n, **v, "check": (seen.get("checks") or {}).get(n), "slot": slot_of.get(n)}
+                       for n, v in (c.get("links") or {}).items()]}
 
 
 def link_join(c, a, b, name):
@@ -629,10 +632,48 @@ def link_join(c, a, b, name):
     return rec
 
 
+def link_slot(c, link, slot, port, head=None):
+    """Make the two machines of a joined link one model slot: head and worker, the port the head serves on.
+    The slot is watch-only when its head is not a Linux machine (Noctyx deploys through systemd units): Noctyx
+    then shows what it serves, records it with recipe-adopt and says when that changes, and never switches it."""
+    l = (c.get("links") or {}).get(link)
+    if not l:
+        raise Bad(f"no link named {link}")
+    slot = _name(slot)
+    r = dict(c.get("recipes") or {})
+    slots = dict(r.get("slots") or {})
+    if slot in slots:
+        raise Bad(f"a slot named {slot} exists")
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise Bad("port: 1 to 65535")
+    head = head or l["members"][0]
+    if head not in l["members"]:
+        raise Bad(f"{head} is not one of {' and '.join(l['members'])}")
+    worker = next(m for m in l["members"] if m != head)
+    taken = [n for n, v in slots.items() if {head, worker} & {v.get("head"), v.get("worker")}]
+    if taken:
+        raise Bad(f"{', '.join(taken)} already uses one of these machines")
+    by = {h["name"]: h for h in o.hosts(c)}
+    if head not in by or worker not in by:
+        raise Bad(f"{head} and {worker} must both be in the site")
+    rec = {"head": head, "worker": worker, "port": port, "link": link}
+    if by[head].get("os", "linux") != "linux":
+        rec["deploy"] = False
+    slots[slot] = rec
+    r["slots"] = slots
+    o._write_block("recipes", r)
+    o.audit("slot-from-link", slot=slot, link=link, head=head, worker=worker, port=port,
+            by=os.environ.get("NOCTYX_BY") or os.environ.get("SUDO_USER"))
+    return rec
+
+
 def link_remove(c, name):
     links = dict(c.get("links") or {})
     if name not in links:
         raise Bad(f"no link named {name}")
+    used = [n for n, v in ((c.get("recipes") or {}).get("slots") or {}).items() if v.get("link") == name]
+    if used:
+        raise Bad(f"slot {', '.join(used)} is made from this link: take the slot out of the site config first")
     del links[name]
     o._write_block("links", links)
     o.audit("link-removed", link=name)
@@ -774,6 +815,13 @@ def cmd_link_join(a):
     check(o.cfg())
 
 
+def cmd_link_slot(a):
+    rec = _refuse(link_slot, o.cfg(), a.link, a.slot, a.port, a.head)
+    print(f"{a.slot}: {rec['head']} (head) + {rec['worker']} on port {rec['port']}, from link {a.link}"
+          + ("" if rec.get("deploy", True) else " — watch-only: Noctyx reports what it serves and never switches it"))
+    print(f"  when it serves, record it: sudo noctyx recipe-adopt --slot {a.slot} --yes")
+
+
 def cmd_link_remove(a):
     _refuse(link_remove, o.cfg(), a.name)
     check(o.cfg())
@@ -792,7 +840,10 @@ def add_parsers(sub):
     lj = sub.add_parser("link-join", help="record a found link: it is then checked and alerted on")
     lj.add_argument("--a", required=True); lj.add_argument("--b", required=True); lj.add_argument("--name", required=True)
     lr = sub.add_parser("link-remove", help="forget a joined link"); lr.add_argument("--name", required=True)
+    ls = sub.add_parser("link-slot", help="make the two machines of a joined link one model slot")
+    ls.add_argument("--link", required=True); ls.add_argument("--slot", required=True)
+    ls.add_argument("--port", required=True, type=int); ls.add_argument("--head")
 
 
 HANDLERS = {"host-probe": cmd_host_probe, "enrol": cmd_enrol, "host-remove": cmd_host_remove, "links": cmd_links,
-            "link-join": cmd_link_join, "link-remove": cmd_link_remove}
+            "link-join": cmd_link_join, "link-remove": cmd_link_remove, "link-slot": cmd_link_slot}
