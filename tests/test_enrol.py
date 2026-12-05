@@ -259,3 +259,9 @@ def test_a_machine_that_lets_in_a_persons_key_gets_the_heads_key_when_it_is_adde
     let_in.clear()                                            # no key is let in: said, with the line to add by hand
     p = enrol.probe(c, "other.local", "me")
     assert not p["login"] and "ssh-ed25519 AAAAhead head" in p["fix"]
+
+
+def test_the_mac_collector_install_makes_its_directory_first():
+    sh = (enrol.pathlib.Path(enrol.__file__).parent / "metrics" / "install-mac-metrics.sh").read_text()
+    assert "sudo -n mkdir -p /usr/local/bin && sudo -n install -m 0755 /tmp/nx-mac-textfile.sh /usr/local/bin/" in sh
+

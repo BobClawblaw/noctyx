@@ -74,7 +74,9 @@ launchctl bootout gui/\$(id -u) ~/Library/LaunchAgents/@LAUNCHD_PREFIX@.node_exp
 # powermetrics collector: root LaunchDaemon every 15 s. Named <prefix>-mac-textfile, not the textfile unit's name, which
 # a Mac that is itself a Noctyx head uses for its own collector (one Mac can be a node of one site and a head of another)
 put 0755 "$HERE/mac-textfile.sh" "/tmp/nx-mac-textfile.sh"
-"${E[@]}" "sudo -n install -m 0755 /tmp/nx-mac-textfile.sh /usr/local/bin/@UNIT_PREFIX@-mac-textfile && sudo -n sh -c 'cat > /Library/LaunchDaemons/@LAUNCHD_PREFIX@.textfile.plist <<P
+# a Mac that never had anything installed outside Homebrew has no /usr/local/bin: make it, or install(1) takes the
+# target for a file name and fails
+"${E[@]}" "sudo -n mkdir -p /usr/local/bin && sudo -n install -m 0755 /tmp/nx-mac-textfile.sh /usr/local/bin/@UNIT_PREFIX@-mac-textfile && sudo -n sh -c 'cat > /Library/LaunchDaemons/@LAUNCHD_PREFIX@.textfile.plist <<P
 <?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
 <plist version=\"1.0\"><dict>
@@ -85,7 +87,7 @@ put 0755 "$HERE/mac-textfile.sh" "/tmp/nx-mac-textfile.sh"
 </dict></plist>
 P
 launchctl bootout system /Library/LaunchDaemons/@LAUNCHD_PREFIX@.textfile.plist 2>/dev/null; launchctl bootstrap system /Library/LaunchDaemons/@LAUNCHD_PREFIX@.textfile.plist'" \
-  || echo "   !! could not install the powermetrics LaunchDaemon (needs passwordless sudo on the Mac); node_exporter still works without GPU stats"
+  || echo "   !! could not install the powermetrics LaunchDaemon (the line above says why; it needs passwordless sudo on the Mac); node_exporter still works without GPU stats"
 sleep 3
 code=$(curl -s -o /dev/null -w '%{http_code}' --cacert @TLS@/ca.crt "https://$ADDR:9100/metrics" || true)
 n=$(curl -s --cacert @TLS@/ca.crt -u "prometheus:$(cat "$PASS")" "https://$ADDR:9100/metrics" | grep -c '^node_' || true)
