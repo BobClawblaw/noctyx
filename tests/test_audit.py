@@ -199,3 +199,40 @@ def test_the_demo_refuses_a_missing_port(capsys):
     from noctyx import cli
     assert cli.main(["demo", "--port"]) == 2
     assert "a port number" in capsys.readouterr().err
+
+
+# a stalled upload: the agent's counter, and where it looks for queued data
+@pytest.mark.parametrize("steps, want", [
+    ([(100_000, 1)] * 3, 90),                         # slow with data queued: the stall grows
+    ([(100_000, 1)] * 3 + [(40_000_000, 1)], 0),      # one fast interval ends it
+    ([(0, 0)] * 5, 0),                                # a scan with nothing to send is not a stall
+    ([(100_000, 1), (0, 0), (100_000, 1)], 30),       # an empty queue starts the count again
+])
+def test_the_agent_counts_a_stall_only_while_slow_with_data_queued(steps, want):
+    fn = _bash_fn(ROOT / "agent" / "noctyx-agent.sh", "stall_step")
+    calls = "\n".join(f"stall_step {b} 30 {q}" for b, q in steps)
+    out = subprocess.run(["bash", "-c", f"STALL_MIN_KBPS=1024; STALL_FOR=0\n{fn}\n{calls}\necho $STALL_FOR"],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    assert int(out) == want
+
+
+@pytest.mark.parametrize("url, dst, port", [("https://192.0.2.5:20998", "192.0.2.5", ":20998"),
+                                            ("https://nas.example", "nas.example", ":443"),
+                                            ("https://192.0.2.5:8000/sub", "192.0.2.5", ":8000")])
+def test_the_agent_looks_for_queued_upload_data_on_the_endpoints_connections(tmp_path, url, dst, port):
+    fn = _bash_fn(ROOT / "agent" / "noctyx-agent.sh", "upload_backlog")
+    ss = tmp_path / "ss"
+    ss.write_text('#!/bin/sh\necho "$@" > "$0.args"\n'
+                  'echo \'ESTAB 0 0 192.0.2.9:50000 192.0.2.5:20998 users:(("restic",pid=77,fd=9))\'\n'
+                  'echo \'ESTAB 0 91234 192.0.2.9:50001 192.0.2.5:20998 users:(("restic",pid=42,fd=7))\'\n')
+    ss.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "REST_URL": url}
+    run = lambda pid: subprocess.run(["bash", "-c", f"{fn}\nupload_backlog {pid}"], env=env).returncode
+    assert run(42) == 0 and run(77) == 1 and run(4) == 1          # queued; idle; not restic's connection
+    assert (tmp_path / "ss.args").read_text().split() == ["-tnpH", "dst", dst, "dport", "=", port]
+
+
+def test_both_endpoint_launchers_turn_http2_off():
+    assert "Environment=GODEBUG=http2server=0" in (ROOT / "units" / "rest-server.service").read_text()
+    nas = (ROOT / "server" / "nas-rest-server.sh").read_text()
+    assert "http2server=0; export GODEBUG" in nas and nas.index("export GODEBUG") < nas.index("setsid nohup")

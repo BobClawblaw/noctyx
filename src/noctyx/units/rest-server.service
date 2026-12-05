@@ -10,6 +10,9 @@ User=@REPO_OWNER@
 Group=@REPO_OWNER@
 # --private-repos: each login reaches only <repo_root>/<login>/; --append-only: a node can add snapshots but
 # never delete one (pruning runs on the head, as the repository owner)
+# HTTP/1.1 only: over HTTP/2 restic sends a whole backup on one TCP connection, and one slow connection
+# then holds all of it; over HTTP/1.1 it opens several
+Environment=GODEBUG=http2server=0
 ExecStart=/usr/local/bin/rest-server --path @REPO_ROOT@ --listen 0.0.0.0:@REST_PORT@ \
   --tls --tls-cert @TLS_CERT@ --tls-key @TLS_KEY@ --tls-min-ver 1.2 \
   --htpasswd-file @ETC@/htpasswd --private-repos --append-only --max-size 0 --prometheus --log -

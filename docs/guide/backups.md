@@ -30,6 +30,11 @@ The head itself can be a Mac. It still runs every Linux node's backups:
 - The repository endpoint (rest-server, the HTTPS server the nodes' restic writes to) and the repositories
   live on the head's storage. That storage is a local disk, or a NAS share the head mounts over NFS or SMB.
 - The nodes send their snapshots to the endpoint over HTTPS.
+  The endpoint answers HTTP/1.1 only, so restic opens several connections: over HTTP/2 it sends a whole
+  backup on one, and one connection that slows to a crawl then holds all of it.
+- A node watches its own upload. When restic has data waiting and sends under 1 MiB/s for ten minutes, the
+  agent interrupts it and starts it again (up to three times); what was uploaded is kept. See
+  [Troubleshooting](troubleshooting.md#backups) for the message and the settings.
 - On a Mac head, the endpoint and the scheduler need Full Disk Access to reach a share or an external disk
   (`sudo noctyx setup privacy`).
 

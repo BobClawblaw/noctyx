@@ -17,6 +17,11 @@ start() {
   ulimit -n 4096 2>/dev/null
   # keep the log bounded: one previous generation
   [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 10000000 ] && mv -f "$LOG" "$LOG.1"
+  # HTTP/1.1 only. Over HTTP/2 restic puts a whole backup on ONE TCP connection, and one connection that
+  # drops to a crawl (seen over a wireless bridge) then holds the whole backup. Over HTTP/1.1 restic opens
+  # several, so a slow one delays only its own pack. restic has no client switch for this (it enables
+  # HTTP/2 itself, so GODEBUG=http2client=0 does nothing there); the server's Go runtime honours this one.
+  GODEBUG=${GODEBUG:+$GODEBUG,}http2server=0; export GODEBUG
   setsid nohup "$BASE/bin/rest-server" \
     --path "$REPO_ROOT" \
     --listen :@REST_PORT@ \

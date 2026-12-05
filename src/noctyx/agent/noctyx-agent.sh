@@ -37,6 +37,9 @@ emit() { printf '@RESULT_TOKEN@ %s\n' "$1"; [[ -d $STATE ]] && printf '%s\n' "$1
 [[ -r $CONF ]]    || die "missing $CONF — install the agent first (head node: noctyx install-agent --host $(hostname -s))"
 # shellcheck disable=SC1090
 . "$CONF"
+# site-local overrides (the stall settings below); install-agent rewrites client.conf and never this file
+# shellcheck disable=SC1091
+[[ -r @NODE_ETC@/client.local.conf ]] && . @NODE_ETC@/client.local.conf
 for v in REST_URL REST_USER PASSWORD_FILE CA_FILE REPO_ID; do
   [[ -n ${!v:-} ]] || die "$CONF missing $v"
 done
@@ -74,6 +77,27 @@ mkdir -p "$STATE" >/dev/null 2>&1 || die "cannot create state directory $STATE"
 # incidents, both at console restarts).
 # Ignore HUP/PIPE so a lost driver costs us log lines, never the backup.
 trap '' HUP PIPE
+
+# ── a stalled upload is restarted, not waited out ─────────────────────
+# One TCP connection to the repository can drop to a crawl and stay there: over a wireless bridge a backup
+# sent 0.9 MB/s for 50 hours on a path that carried 45 MB/s for every new connection, and the tick waited on
+# it. restic's own --stuck-request-timeout does not fire, because bytes still move. So the agent watches:
+# when restic has data queued on a connection to the repository and writes less than STALL_MIN_KBPS for
+# STALL_WINDOW seconds, it is interrupted and started again, up to STALL_RETRIES times. The packs already
+# uploaded are in the repository, so the next attempt sends only the rest, on new connections.
+# A scan that has nothing to send has nothing queued and is never a stall. STALL_MIN_KBPS=0 turns it off
+# (a link that really is slower than the floor): set it in @NODE_ETC@/client.local.conf.
+STALL_MIN_KBPS=${STALL_MIN_KBPS:-1024}
+STALL_WINDOW=${STALL_WINDOW:-600}
+STALL_RETRIES=${STALL_RETRIES:-3}
+for v in STALL_MIN_KBPS STALL_WINDOW STALL_RETRIES; do
+  [[ ${!v} =~ ^[0-9]+$ ]] || die "$v='${!v}' is not a whole number"
+done
+STALL_FOR=0
+# $1 bytes restic wrote in the interval, $2 the interval in seconds, $3 1 when upload data is queued -> STALL_FOR
+stall_step() { if [[ $3 == 1 ]] && (( $1 < STALL_MIN_KBPS * 1024 * $2 )); then STALL_FOR=$(( STALL_FOR + $2 )); else STALL_FOR=0; fi; }
+# true when process $1 has unsent or unacknowledged bytes on a connection to the repository endpoint
+upload_backlog() { local hp=${REST_URL#*://}; hp=${hp%%/*}; local port=443; [[ $hp == *:* ]] && port=${hp##*:}; ss -tnpH dst "${hp%:*}" dport = ":$port" 2>/dev/null | awk -v p="pid=$1," '$1 == "ESTAB" && $3 > 0 && index($0, p) { f = 1 } END { exit !f }'; }
 
 # ── one job per host at a time ────────────────────────────────────────
 # Taken only by commands that WRITE to the repo (see dispatch below). Read-only
@@ -288,21 +312,39 @@ except Exception: print("")' 2>/dev/null)
   # nothing on a non-TTY anyway, so the AGENT provides the heartbeat itself:
   # NIC tx-bytes (uploaded) + the restic process's read_bytes (scanned), every
   # 30 s. Version-agnostic, works even on 0.16 distro builds.
-  local restic_pid=""
-  # restic writes to a FILE, never to our (possibly doomed) stderr pipe; a
-  # separate tail streams it to the driver and is the only thing that dies if
-  # the driver goes away.
-  "${RESTIC[@]}" backup "${opts[@]}" "${tags[@]}" "${hostname_arg[@]}" \
-    --exclude-file="$common_excl" "${excl[@]}" \
-    "$meta" "${paths[@]}" > "$STATE/last-backup.log" 2>&1 &
-  restic_pid=$!
-  tail -n +1 --pid="$restic_pid" -f "$STATE/last-backup.log" >&2 2>/dev/null &
+  local restic_pid="" attempt=0 stalled wc0 wc backlog i
   local ifc tx0=0 tx=0 rb=0 dur
   ifc=$(ip route get "${REST_URL#https://}" 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="dev")print $(i+1)}' | head -1)
   ifc=${ifc:-$(ip route show default 2>/dev/null | awk '{print $5; exit}')}
   [[ -n $ifc && -r /sys/class/net/$ifc/statistics/tx_bytes ]] && tx0=$(cat /sys/class/net/$ifc/statistics/tx_bytes)
+  # restic writes to a FILE, never to our (possibly doomed) stderr pipe; a
+  # separate tail streams it to the driver and is the only thing that dies if
+  # the driver goes away. One tail for every attempt.
+  : > "$STATE/last-backup.log"
+  tail -n +1 -f "$STATE/last-backup.log" >&2 2>/dev/null &
+  local tail_pid=$!
+  while :; do
+  attempt=$(( attempt + 1 )); stalled=0; STALL_FOR=0; wc0=0
+  "${RESTIC[@]}" backup "${opts[@]}" "${tags[@]}" "${hostname_arg[@]}" \
+    --exclude-file="$common_excl" "${excl[@]}" \
+    "$meta" "${paths[@]}" >> "$STATE/last-backup.log" 2>&1 &
+  restic_pid=$!
   while sleep 30; do
     kill -0 "$restic_pid" 2>/dev/null || break
+    if (( STALL_MIN_KBPS > 0 && STALL_WINDOW > 0 )); then
+      # wchar counts every write() restic makes; with --no-cache nearly all of them go to the repository
+      wc=$(awk '/^wchar/{print $2}' "/proc/$restic_pid/io" 2>/dev/null); wc=${wc:-$wc0}
+      backlog=0; upload_backlog "$restic_pid" && backlog=1
+      stall_step "$(( wc - wc0 ))" 30 "$backlog"; wc0=$wc
+      if (( STALL_FOR >= STALL_WINDOW )); then
+        log "upload stalled: under ${STALL_MIN_KBPS} KiB/s for ${STALL_FOR}s with data queued for $REPO_DISPLAY (attempt $attempt) — interrupting restic"
+        stalled=1; kill -INT "$restic_pid" 2>/dev/null
+        # restic cancels its uploads and removes its lock; a minute is ample, after that it is hung too
+        for i in $(seq 12); do kill -0 "$restic_pid" 2>/dev/null || break; sleep 5; done
+        kill -KILL "$restic_pid" 2>/dev/null
+        break
+      fi
+    fi
     rb=0; dur=$(( $(date +%s) - t0 ))
     tx=$tx0
     [[ -n $ifc && -r /sys/class/net/$ifc/statistics/tx_bytes ]] && tx=$(cat /sys/class/net/$ifc/statistics/tx_bytes)
@@ -314,6 +356,11 @@ except Exception: print("")' 2>/dev/null)
       "$dur" "$(( (tx - tx0) / 1000000 ))" "$(( rb / 1000000 ))" > "$STATE/progress"
   done
   wait "$restic_pid"; rc=$?
+  [[ $stalled == 1 && $rc -ne 0 && $attempt -le $STALL_RETRIES ]] || break
+  log "starting the backup again: what was uploaded stays in the repository (retry $attempt of $STALL_RETRIES)"
+  done
+  sleep 1; kill "$tail_pid" 2>/dev/null     # after restic's last lines have gone out
+  [[ $stalled == 1 && $rc -ne 0 ]] && log "upload stalled on every attempt ($attempt): the path to $REPO_DISPLAY is too slow or faulty; the floor is STALL_MIN_KBPS in @NODE_ETC@/client.local.conf"
   rm -f "$STATE/progress"
   t1=$(date +%s)
 
